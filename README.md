@@ -171,6 +171,14 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 
 `exports/spans.json` in this repository is the export from the run described above.
 
+### Running a conversation live
+
+```bash
+poetry run python scripts/live_demo.py                  # list the prebuilt scenarios
+poetry run python scripts/live_demo.py missing-origin   # run one; traces appear under user "live-missing-origin"
+poetry run python scripts/live_custom.py                # your own turns: edit the placeholders in the file first
+```
+
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
 1. Open the `travel-assistant` project, **Spans** tab.
@@ -218,6 +226,8 @@ se-interview/
 ├── api.py                       FastAPI app, Phoenix registration, sessions and users
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
+│   ├── live_demo.py             prebuilt scenarios to run one at a time during a demo
+│   ├── live_custom.py           template for a custom conversation (placeholders to fill in)
 │   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
 ├── exports/spans.json           span export from the Phoenix CLI
 ├── pyproject.toml, poetry.lock  dependencies
