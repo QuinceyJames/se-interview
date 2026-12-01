@@ -112,6 +112,10 @@ fixed that.
 label `frustrated` or `not_frustrated`, score 1 or 0, and the judge's explanation. Each session gets
 `session_frustration`, which is `frustrated` if any of its turns is.
 
+The same label is also attached to the turn's trace (one trace per turn), so it shows in the Traces tab's
+`trace annotations` column and can be filtered there with
+`trace_annotations['user_frustration'].label == 'frustrated'`.
+
 **Re-runs.** Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed
 and a re-run judges only new traffic.
 

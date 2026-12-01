@@ -18,7 +18,8 @@ Method
    emotion about the assistant's behaviour. Calm corrections and retries are excluded, and
    ambiguous cases default to not_frustrated.
 4. Log `frustrated` (score 1) or `not_frustrated` (score 0), with the judge's explanation, on
-   each judged span. A session is `frustrated` if any of its turns is.
+   each judged span and on its trace (one trace per turn). A session is `frustrated` if any of its
+   turns is.
 
 Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed and
 a re-run only judges new traffic.
@@ -84,14 +85,16 @@ def load_turns(client: Client) -> pd.DataFrame:
         project_name=PROJECT, limit=10000, timeout=60,
     )
     rows = []
-    for span_id, session_id, messages in zip(
-        spans["context.span_id"], spans["attributes.session.id"], spans["attributes.llm.input_messages"]
+    for span_id, trace_id, session_id, messages in zip(
+        spans["context.span_id"], spans["context.trace_id"], spans["attributes.session.id"],
+        spans["attributes.llm.input_messages"],
     ):
         messages = list(messages) if isinstance(messages, (list, tuple)) else []
         if not messages or messages[-1].get("message.role") != "user":
             continue  # a later call in the same turn: its input ends with a tool result
         rows.append({
             "span_id": span_id,
+            "trace_id": trace_id,
             "session_id": session_id,
             "turn": sum(m.get("message.role") == "user" for m in messages),
             "conversation": "\n".join(line for line in map(render, messages[:-1]) if line),
@@ -148,6 +151,15 @@ def evaluate_new_turns() -> dict:
     # Attach one annotation to each newly judged span.
     client.spans.log_span_annotations_dataframe(
         dataframe=results.set_index("span_id")[["label", "score", "explanation"]],
+        annotation_name="user_frustration",
+        annotator_kind="LLM",
+        sync=True,
+    )
+
+    # Attach the same result to the turn's trace (each trace is one turn), so it also shows in the
+    # Traces tab, which displays trace-level annotations rather than those on inner spans.
+    client.traces.log_trace_annotations_dataframe(
+        dataframe=results.set_index("trace_id")[["label", "score", "explanation"]],
         annotation_name="user_frustration",
         annotator_kind="LLM",
         sync=True,
