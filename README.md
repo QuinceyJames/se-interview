@@ -1,123 +1,48 @@
-# LangGraph Agent with Web Search
+# Travel Assistant: a LangGraph agent traced and evaluated with Arize Phoenix
 
-A simple LangGraph agent that can search the web using DuckDuckGo, exposed via a FastAPI server.
+A travel assistant built on the starter LangGraph agent. It searches flights and the web, remembers the
+conversation, and is instrumented end to end with [Arize Phoenix](https://arize.com/docs/phoenix). Every
+conversation is traced, every traveller reply is checked for frustration by an LLM judge, and frustrated
+moments are collected into a Phoenix dataset.
 
-## Prerequisites
+## What was added to the starter
 
-- Python 3.11+
-- [Poetry](https://python-poetry.org/docs/#installation)
-- [OpenRouter](https://openrouter.ai/) API key (the agent calls GPT-4o through OpenRouter's OpenAI-compatible API)
+| Area | Change |
+|---|---|
+| Model access | GPT-4o through OpenRouter's OpenAI-compatible API |
+| New tool | `search_flights`: typed input, structured output, errors returned as data |
+| Prompt | A travel system prompt that includes today's date |
+| Robustness | Tool failures come back to the model as results; model calls retry on rate limits |
+| Memory | Multi-turn conversations with a LangGraph checkpointer |
+| Observability | OpenInference auto-instrumentation to Phoenix, sessions and users, a readable span per turn |
+| Evaluation | A user frustration evaluation attached to each turn's span, rolled up to sessions |
+| Dataset | `frustrated-interactions`, built in Phoenix from the evaluation results |
 
-## Setup
-
-1. Install dependencies:
-
-```bash
-poetry install
-```
-
-2. Create a `.env` file from the example:
-
-```bash
-cp .env.example .env
-```
-
-3. Add your OpenRouter API key to the `.env` file:
+## Architecture
 
 ```
-OPENROUTER_API_KEY=your_actual_api_key
+POST /chat {message, session_id?, user_id?}
+     │
+     ▼
+chat_turn  (AGENT span: input = traveller's message, output = reply; tagged with session.id, user.id)
+     │
+     ▼
+LangGraph:  START ─► llm_call ──tool calls?──► tool_node ─┐
+                       ▲            │ no                  │
+                       │            ▼                     │
+                       │           END                    │
+                       └──────────────────────────────────┘
+                     (MemorySaver checkpointer, thread_id = session_id)
+
+Tools:  search_flights     offline flight inventory: typed, structured, deterministic
+        duckduckgo_search  general travel information from the web
 ```
 
-## Running Phoenix
-
-The agent sends traces to [Arize Phoenix](https://arize.com/docs/phoenix). Start it locally before the API:
-
-```bash
-uvx arize-phoenix serve
-# or: docker run -p 6006:6006 -p 4317:4317 arizephoenix/phoenix:latest
-```
-
-Open http://localhost:6006. Traces appear in the `travel-assistant` project. To send them elsewhere, set
-`PHOENIX_COLLECTOR_ENDPOINT`.
-
-## Running the API
-
-Start the FastAPI server:
-
-```bash
-poetry run uvicorn api:app
-```
-
-The API will be available at `http://localhost:8000`.
-
-## Sending test queries
-
-With Phoenix and the API running, send a varied set of ten travel questions, one after another:
-
-```bash
-poetry run python scripts/send_queries.py            # ten general travel questions
-poetry run python scripts/send_queries.py flights    # flight search questions
-poetry run python scripts/send_queries.py conversations  # multi-turn conversations, one session each
-```
-
-Each question becomes one trace in the `travel-assistant` project.
-
-## API Endpoints
-
-### POST /chat
-
-Send a message to the agent and receive a response.
-
-Omit `session_id` to start a new conversation. The response returns one; send it back to continue
-the conversation. `user_id` is optional.
-
-**Request:**
-
-```bash
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{"message": "Find me a flight to Lisbon next Friday", "user_id": "demo"}'
-```
-
-**Response:**
-
-```json
-{
-  "response": "Where will you be flying from? ...",
-  "session_id": "3f2b6c1e-..."
-}
-```
-
-**Continue the conversation:**
-
-```bash
-curl -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{"message": "From Toronto", "session_id": "3f2b6c1e-...", "user_id": "demo"}'
-```
-
-### GET /health
-
-Health check endpoint.
-
-```bash
-curl http://localhost:8000/health
-```
-
-
-## Project Structure
-
-```
-se-interview/
-├── pyproject.toml   # Poetry dependencies
-├── .env.example     # Environment variable template
-├── README.md        # This file
-├── agent.py         # LangGraph agent implementation
-├── flights.py       # search_flights tool: schema, inventory, structured results
-├── scripts/
-│   └── send_queries.py  # Sends ten test questions to the API
-└── api.py           # FastAPI server
-```
+- **`llm_call`** sends the system prompt, the conversation so far and the tool schemas to GPT-4o. The model
+  either answers or asks for one or more tool calls.
+- **`tool_node`** runs each requested tool and returns the result to the model as a `ToolMessage`.
+- **`should_continue`** loops back to the model after tools run, and ends when the model answers without
+  a tool call.
 
 ## Tools
 
@@ -126,42 +51,193 @@ se-interview/
 | `duckduckgo_search` | General, current travel information from the web | Text snippets |
 | `search_flights` (`flights.py`) | Flight options, times and prices between two airports on a date | Structured JSON |
 
-### `search_flights` design
+### `search_flights` design decisions
 
-- **Typed input.** A Pydantic schema (`FlightSearchInput`) defines `origin`, `destination` (IATA codes),
+- **Typed input.** A Pydantic schema (`FlightSearchInput`) defines `origin` and `destination` (IATA codes),
   `departure_date` (YYYY-MM-DD) and an optional `max_price_usd`. LangChain turns it into the JSON schema
-  the model sees, so the model knows what to pass.
+  the model sees with every call, so field descriptions guide how the model fills them in.
 - **Structured output.** Every call returns a `FlightSearchResult`: a `status` of `ok`, `no_results` or
   `error`, the `query` that ran, `offers` sorted by price, and an `error_code` and `message` on failure.
 - **Errors as data.** Unknown airports, invalid or past dates, and routes with no flights come back as
-  results the model can explain (`UNKNOWN_AIRPORT` lists the supported airports), not exceptions.
-  `tool_node` in `agent.py` does the same for any tool that raises, so one failed tool call no longer
-  fails the whole request.
-- **Offline, deterministic inventory.** Eight airports and sixteen routes with realistic flying times.
-  Results are seeded by the search, so the same search always returns the same flights. This keeps
-  demos and evaluations reproducible without a flight API key; the tool's contract is the same as a
-  real integration's.
+  results the model can explain (`UNKNOWN_AIRPORT` lists the supported airports) instead of exceptions.
+  `tool_node` does the same for any tool that raises, so one failed tool call no longer fails the request.
+- **Offline, deterministic inventory.** Eight airports and sixteen routes with realistic flying times,
+  seeded by the search, so the same search always returns the same flights. Demos and evaluations are
+  reproducible without a flight API key, and the tool's contract matches a real integration's.
+- **Today's date in the prompt.** Early traces showed the model searching for "October 2023" exchange
+  rates. The system prompt now states today's date, so relative dates such as "next Friday" resolve.
 
-The system prompt now includes today's date, so relative dates such as "next Friday" resolve against
-the real calendar.
+## Observability
 
-## Conversations and sessions
+- **Instrumentation.** `api.py` calls `phoenix.otel.register(project_name="travel-assistant",
+  auto_instrument=True)` before the agent is built. That enables the OpenInference LangChain
+  instrumentor, which records every LangGraph step, LLM call and tool call as an OpenTelemetry span.
+  The agent code is unchanged by it.
+- **OpenTelemetry and OpenInference.** OpenTelemetry is the open standard for recording and sending
+  traces (sent here over OTLP to Phoenix). OpenInference is Arize's open-source set of conventions on
+  top of it for AI applications: span kinds such as LLM, TOOL and AGENT, and attributes such as prompts,
+  tool calls and token counts.
+- **Traces and spans.** A trace is one request, here one turn of a conversation. A span is one timed step
+  inside it: a graph step, a model call or a tool call. Spans nest into a tree.
+- **Sessions and users.** Each request runs inside OpenInference's `using_attributes`, which tags every
+  span with `session.id` and `user.id`, so Phoenix groups a conversation's traces into one session. The
+  same id is the LangGraph `thread_id`, so a session in Phoenix always shows the history the model saw.
+- **A readable span per turn.** `api.py` wraps each request in a manual `chat_turn` span whose input is
+  the traveller's message and whose output is the reply. Sessions read like a chat, and the evaluation
+  has clean inputs.
 
-- **Memory.** The graph is compiled with a LangGraph checkpointer (`MemorySaver`) that stores each
-  conversation's messages under a `thread_id`. Each request sends only the new message; the
-  checkpointer supplies the history.
-- **Sessions in Phoenix.** `api.py` wraps each request in OpenInference's `using_attributes`, which tags
-  every span with `session.id` and `user.id`. Phoenix groups a conversation's traces into one session.
-- **One id for both.** The same `session_id` is the LangGraph `thread_id` and the Phoenix `session.id`,
-  so a session in Phoenix always shows exactly the history the model saw.
-- **Limitation.** `MemorySaver` keeps conversations in the server process: they are lost on restart and
-  not shared between servers. Production would use a database-backed checkpointer (for example
-  Postgres) with a retention policy. Do not run the API with `--reload` during a demo.
+## Evaluation methodology
 
-## How It Works
+**Question.** Did the traveller's message express frustration with what the assistant did before it?
 
-1. The agent receives a user message via the `/chat` endpoint
-2. It calls GPT-4o with the message and available tools (web search and flight search)
-3. If the LLM decides to search, it executes the search and feeds results back
-4. The loop continues until the LLM provides a final response
-5. The response is returned to the user
+**Unit.** One traveller message: the `chat_turn` span of each turn after the first. Frustration is a
+reaction, so it is judged on the message together with the conversation that preceded it. A first
+message has nothing to react to and is not judged, as Phoenix's docs recommend for session-based
+evaluation.
+
+**Judge.** A custom Phoenix `ClassificationEvaluator` running `gpt-4o-mini` (through OpenRouter) at
+temperature 0. It receives the earlier conversation and the latest message as separate inputs, so it
+cannot confuse turns.
+
+**Rubric.** Phoenix ships a built-in `UserFrictionEvaluator`, which flags corrections, retries,
+frustration and challenges as one label. The brief asks for frustration specifically, so the rubric
+follows the built-in prompt's structure but narrows it:
+- `frustrated`: negative emotion about the assistant's behaviour, such as annoyance, impatience,
+  disappointment, sarcasm or giving up ("this is useless", "forget it").
+- `not_frustrated`: everything else, explicitly including calm corrections ("I'm flying from Toronto")
+  and calm retries.
+- When unsure, the judge chooses `not_frustrated`, the same tie-break as Arize's built-in prompt.
+
+A first version without the rubric labelled a calm correction as frustrated; the explicit exclusions
+fixed that.
+
+**Results attached to spans.** Each judged `chat_turn` span gets the annotation `user_frustration`:
+label `frustrated` or `not_frustrated`, score 1 or 0, and the judge's explanation. Each session gets
+`session_frustration`, which is `frustrated` if any of its turns is.
+
+**Results on the scripted conversations.** 6 of 15 judged turns and 4 of 8 sessions were frustrated.
+Every frustrated session traces back to an assistant limitation: no flights on a route, an unsupported
+airport, no booking capability, and no live exchange rates.
+
+**Limits.**
+- The traveller turns are scripted, so the run tests the agent's behaviour, not real users' phrasing.
+- `not_frustrated` does not mean satisfied: a traveller who quietly leaves is never flagged.
+- The judge is a model and can be wrong, and borderline messages can flip between runs. Its labels should
+  be checked against human labels on a sample (Phoenix supports human annotations on the same spans)
+  before the numbers are trusted.
+- Each dataset example holds the frustrated message only. To retest a fix, replay the model call that
+  caused the frustration, which holds the full conversation (see "Testing a fix" below).
+
+## Setup
+
+Requirements: Python 3.11 to 3.14, [Poetry](https://python-poetry.org/docs/#installation), and an
+[OpenRouter](https://openrouter.ai/) API key.
+
+```bash
+poetry install
+cp .env.example .env    # then set OPENROUTER_API_KEY
+```
+
+### Run Phoenix
+
+```bash
+uvx arize-phoenix serve
+# or: docker run -p 6006:6006 -p 4317:4317 arizephoenix/phoenix:latest
+```
+
+Open http://localhost:6006. Traces go to the `travel-assistant` project (`PHOENIX_PROJECT_NAME` and
+`PHOENIX_COLLECTOR_ENDPOINT` change the project and destination).
+
+### Run the API
+
+```bash
+poetry run uvicorn api:app
+```
+
+Do not use `--reload` during a demo: conversation memory is in-process and is lost on restart.
+
+## Reproduce the traces, evaluation and dataset
+
+```bash
+# 1. Send traffic (each question or turn becomes one trace)
+poetry run python scripts/send_queries.py                # ten varied single questions
+poetry run python scripts/send_queries.py flights        # flight search questions
+poetry run python scripts/send_queries.py conversations  # eight multi-turn conversations, one session each
+
+# 2. Frustration evaluation, attached to the turn spans and sessions
+poetry run python scripts/evaluate_frustration.py
+
+# 3. Export the spans with the Phoenix CLI (annotations included)
+mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
+  --endpoint http://localhost:6006 --project travel-assistant --limit 5000 --include-annotations
+```
+
+`exports/spans.json` in this repository is the export from the run described above.
+
+### Create the dataset of frustrated interactions (Phoenix UI)
+
+1. Open the `travel-assistant` project, **Spans** tab.
+2. Filter with `annotations['user_frustration'].label == 'frustrated'`.
+3. Select the rows and **Add to dataset**, creating `frustrated-interactions`.
+
+### Testing a fix (Phoenix Prompt Playground)
+
+Open the model call that caused a problem, for example the `ChatOpenAI` span where the agent assumed a
+New York departure for a traveller who never gave one, and open it in the **Playground** (Span Replay).
+The replay includes the conversation and both tool definitions. Use **Compare** to run the original
+system prompt (A) against a changed one (B), for example adding "If the traveller hasn't said where
+they're flying from, ask for the departure city before searching. Never assume one." The Playground
+needs a model provider: add OpenRouter under **Settings → AI Providers → Custom Providers** (SDK
+`OpenAI`, base URL `https://openrouter.ai/api/v1`).
+
+## API
+
+### POST /chat
+
+Omit `session_id` to start a conversation; the response returns one to send back with the next message.
+`user_id` is optional.
+
+```bash
+curl -X POST http://localhost:8000/chat -H "Content-Type: application/json" \
+  -d '{"message": "Find me a flight to Lisbon next Friday", "user_id": "demo"}'
+# {"response": "...", "session_id": "3f2b6c1e-..."}
+
+curl -X POST http://localhost:8000/chat -H "Content-Type: application/json" \
+  -d '{"message": "From Toronto", "session_id": "3f2b6c1e-...", "user_id": "demo"}'
+```
+
+### GET /health
+
+```bash
+curl http://localhost:8000/health
+```
+
+## Project structure
+
+```
+se-interview/
+├── agent.py                     LangGraph graph, system prompt, tool node, memory
+├── flights.py                   search_flights: schema, inventory, structured results
+├── api.py                       FastAPI app, Phoenix registration, sessions, chat_turn span
+├── scripts/
+│   ├── send_queries.py          single questions, flight questions and multi-turn conversations
+│   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
+├── exports/spans.json           span export from the Phoenix CLI
+├── pyproject.toml, poetry.lock  dependencies
+├── poetry.toml                  keeps the virtual environment in .venv
+└── .env.example                 OPENROUTER_API_KEY
+```
+
+## Known limitations
+
+- `MemorySaver` keeps conversations in the server process: they are lost on restart and not shared
+  between servers. Production would use a database-backed checkpointer (for example Postgres) with a
+  retention policy, since conversations are personal data.
+- Prompts and replies are recorded in full. Before production, mask personal data with OpenInference's
+  trace configuration or redact before export.
+- Spans are exported one at a time (simple span processor), which keeps them in order for a demo.
+  Production would use batch export.
+- `tool_node` passes exception text to the model. Production would return only expected, safe error
+  codes and let unexpected errors fail loudly.
+- OpenRouter new accounts are limited to 20 requests per minute per model; the client retries with
+  backoff and the scripts pause between messages.

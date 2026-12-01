@@ -1,0 +1,137 @@
+"""User frustration evaluation.
+
+For every conversation turn traced in Phoenix, an LLM judge decides whether the traveller's
+message expresses frustration with what the assistant did before it. The result is attached
+to the turn's span as the annotation `user_frustration`, and rolled up to the session as
+`session_frustration`.
+
+Method
+1. Read the `chat_turn` spans (one per traveller message) from Phoenix.
+2. For each turn after the first, rebuild the conversation that came before it in the same
+   session. A first message has nothing to react to, so it is not judged.
+3. Judge the turn with a custom Phoenix ClassificationEvaluator. It receives the earlier
+   conversation and the traveller's latest message separately. Its rubric follows the
+   structure of Phoenix's built-in User Friction prompt, narrowed to frustration: negative
+   emotion about the assistant's behaviour. Calm corrections and retries are excluded, and
+   ambiguous cases default to not_frustrated.
+4. Log `frustrated` (score 1) or `not_frustrated` (score 0), with the judge's explanation, on
+   each judged turn span. A session is `frustrated` if any of its turns is.
+
+Run it with Phoenix running and traces in the project:
+
+    poetry run python scripts/evaluate_frustration.py
+"""
+
+import os
+
+import pandas as pd
+from dotenv import load_dotenv
+from phoenix.client import Client
+from phoenix.client.types.spans import SpanQuery
+from phoenix.evals import LLM, ClassificationEvaluator
+
+load_dotenv()
+
+PROJECT = os.getenv("PHOENIX_PROJECT_NAME", "travel-assistant")
+JUDGE_MODEL = "openai/gpt-4o-mini"  # a smaller, cheaper model than the agent's, through OpenRouter
+
+FRUSTRATION_PROMPT = """You are labelling whether the latest user message in a conversation with a travel assistant expresses frustration with the assistant.
+
+FRUSTRATED: the message expresses negative emotion about the assistant's behaviour, such as annoyance, impatience, disappointment, sarcasm, or giving up on the assistant ("this is useless", "forget it", "I'll do it myself").
+
+NOT_FRUSTRATED: everything else, including:
+- A calm correction or clarification ("I'm flying from Toronto", "I meant the 11th")
+- A calm retry or request to check again, with no negative emotion
+- Answers to the assistant's questions, follow-ups, new requests, thanks
+
+Judge only what the message expresses. Corrections and retries are not frustration unless they also carry negative emotion. If unsure, choose not_frustrated.
+
+<conversation_before_user_message>
+{conversation}
+</conversation_before_user_message>
+
+<latest_user_message>
+{user_message}
+</latest_user_message>
+
+Answer frustrated or not_frustrated."""
+
+
+def load_turns(client: Client) -> pd.DataFrame:
+    """One row per traveller message, in conversation order."""
+    spans = client.spans.get_spans_dataframe(
+        # Only turns that completed: a failed request has no reply for the traveller to react to.
+        query=SpanQuery().where("name == 'chat_turn' and status_code != 'ERROR'"),
+        project_name=PROJECT, limit=10000, timeout=60
+    )
+    turns = pd.DataFrame({
+        "span_id": spans["context.span_id"],
+        "session_id": spans["attributes.session.id"],
+        "start_time": pd.to_datetime(spans["start_time"]),
+        "user_message": spans["attributes.input.value"],
+        "assistant_reply": spans["attributes.output.value"],
+    }).sort_values(["session_id", "start_time"]).reset_index(drop=True)
+    turns["turn"] = turns.groupby("session_id").cumcount() + 1
+    return turns
+
+
+def conversation_before(turns: pd.DataFrame, session_id: str, turn: int) -> str:
+    """The conversation up to, but not including, the given turn."""
+    earlier = turns[(turns.session_id == session_id) & (turns.turn < turn)]
+    return "\n".join(f"User: {row.user_message}\nAssistant: {row.assistant_reply}" for row in earlier.itertuples())
+
+
+def main() -> None:
+    client = Client()  # Phoenix at http://localhost:6006 by default
+    turns = load_turns(client)
+    to_judge = turns[turns.turn > 1]  # a first message has no assistant behaviour to react to
+    print(f"Judging {len(to_judge)} turns in {to_judge.session_id.nunique()} sessions with {JUDGE_MODEL}\n")
+
+    openrouter = {"api_key": os.getenv("OPENROUTER_API_KEY"), "base_url": "https://openrouter.ai/api/v1"}
+    judge = ClassificationEvaluator(
+        name="user_frustration",
+        llm=LLM(provider="openai", model=JUDGE_MODEL, sync_client_kwargs=openrouter, async_client_kwargs=openrouter),
+        prompt_template=FRUSTRATION_PROMPT,
+        choices={"frustrated": 1.0, "not_frustrated": 0.0},
+        temperature=0.0,
+        max_tokens=400,
+    )
+
+    results = []
+    for row in to_judge.itertuples():
+        score = judge.evaluate({
+            "conversation": conversation_before(turns, row.session_id, row.turn),
+            "user_message": row.user_message,
+        })[0]
+        results.append({"span_id": row.span_id, "label": score.label,
+                         "score": score.score, "explanation": score.explanation})
+    results = to_judge.merge(pd.DataFrame(results), on="span_id")
+
+    # Attach one annotation to each turn span.
+    client.spans.log_span_annotations_dataframe(
+        dataframe=results.set_index("span_id")[["label", "score", "explanation"]],
+        annotation_name="user_frustration",
+        annotator_kind="LLM",
+        sync=True,
+    )
+
+    # Roll up: a session is frustrated if any of its turns is.
+    sessions = results.groupby("session_id").agg(score=("score", "max"), turns=("turn", "max"),
+                                                 frustrated_turns=("score", "sum"))
+    sessions["label"] = sessions["score"].map({1.0: "frustrated", 0.0: "not_frustrated"})
+    sessions["explanation"] = [f"{int(s.frustrated_turns)} of {int(s.turns)} turns judged frustrated"
+                               for s in sessions.itertuples()]
+    client.sessions.log_session_annotations_dataframe(
+        dataframe=sessions[["label", "score", "explanation"]],
+        annotation_name="session_frustration",
+        annotator_kind="LLM",
+        sync=True,
+    )
+
+    print(results[["turn", "label", "user_message"]].to_string(index=False, max_colwidth=70))
+    print(f"\nFrustrated turns: {int(results.score.sum())} of {len(results)}. "
+          f"Frustrated sessions: {int(sessions.score.sum())} of {len(sessions)}.")
+
+
+if __name__ == "__main__":
+    main()

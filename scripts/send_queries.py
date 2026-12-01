@@ -9,6 +9,7 @@ Start Phoenix and the API first, then:
     poetry run python scripts/send_queries.py            # the ten general questions
     poetry run python scripts/send_queries.py flights    # flight search questions
     poetry run python scripts/send_queries.py conversations  # multi-turn conversations
+    poetry run python scripts/send_queries.py conversations traveller-eli traveller-fay  # only these
 """
 
 import sys
@@ -17,6 +18,7 @@ import time
 import httpx
 
 API_URL = "http://localhost:8000/chat"
+PAUSE_SECONDS = 3  # spacing between messages, to stay under the model provider's rate limit
 
 GENERAL = [
     "What are the top things to do in Lisbon in December?",
@@ -54,6 +56,31 @@ CONVERSATIONS = [
         "Really? Nothing at all? Can you check again?",
         "This is useless. I'll book it myself.",
     ]),
+    ("traveller-dana", [
+        "Flights from Toronto to Porto on December 18?",
+        "Porto, in Portugal. It's a big city, surely you can find it.",
+        "Then why do you say you can help with flights?",
+    ]),
+    ("traveller-eli", [
+        "I want to fly Vancouver to London on December 30 for under $250.",
+        "Nothing at all? What's the cheapest you can find then?",
+        "Fine. That's way over my budget though.",
+    ]),
+    ("traveller-fay", [
+        "Find me a flight from San Francisco to Paris on December 12.",
+        "Great, book the cheapest one for me.",
+        "What do you mean you can't book it? What's the point of you then?",
+    ]),
+    ("traveller-gus", [
+        "What's the weather usually like in Lisbon in December?",
+        "Any must-see attractions there for a first-timer?",
+        "Great tips, thanks!",
+    ]),
+    ("traveller-hana", [
+        "How much is 500 euros in Canadian dollars today?",
+        "You still haven't given me a number.",
+        "Forget it.",
+    ]),
 ]
 
 QUERY_SETS = {"general": GENERAL, "flights": FLIGHTS, "conversations": CONVERSATIONS}
@@ -79,16 +106,21 @@ def main() -> None:
     if name not in QUERY_SETS:
         sys.exit(f"Unknown query set '{name}'. Choose from: {', '.join(QUERY_SETS)}")
     if name == "conversations":
+        only = set(sys.argv[2:])  # optional traveller ids to run; default is all
         for user_id, turns in CONVERSATIONS:
+            if only and user_id not in only:
+                continue
             session_id = None  # the first reply gives us the session_id for the rest
             print(f"=== {user_id}")
             for number, message in enumerate(turns, start=1):
                 answer, session_id, seconds = send(message, session_id, user_id)
                 print(f"{number:>2}. [{seconds:4.1f}s] {message}\n    -> {answer[:160]}\n")
+                time.sleep(PAUSE_SECONDS)
         return
     for number, query in enumerate(QUERY_SETS[name], start=1):
         answer, _, seconds = send(query)
         print(f"{number:>2}. [{seconds:4.1f}s] {query}\n    -> {answer[:160]}\n")
+        time.sleep(PAUSE_SECONDS)
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ model = ChatOpenAI(
     model="gpt-4o",
     temperature=0,
     max_tokens=1024,
+    max_retries=6,  # back off and retry on rate limits (429) and transient errors
     api_key=os.getenv("OPENROUTER_API_KEY"),
     base_url="https://openrouter.ai/api/v1",
 )
