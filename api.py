@@ -85,8 +85,7 @@ def conversation(request: ConversationRequest):
 def evaluate():
     """Run the user frustration judge on every traveller message in Phoenix that has no label yet.
 
-    A convenience for demos: the same code runs as scripts/evaluate_frustration.py. In production
-    this would be a scheduled job or an online evaluation, not part of the assistant's API.
+    A convenience for demos. In production this would be a scheduled job or an online evaluation, not part of the assistant's API.
     """
     # The judge's own model calls are not part of the assistant, so keep them out of its traces.
     with suppress_tracing():

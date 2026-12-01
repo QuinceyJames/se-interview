@@ -24,8 +24,8 @@ Method
 Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed and
 a re-run only judges new traffic.
 
-Run it with Phoenix running and traces in the project, either from the command line
-(`poetry run python scripts/evaluate_frustration.py`) or through the API (`POST /evaluate`).
+Run it through the API, `POST /evaluate` (the last request in demo.http), with Phoenix running
+and traces in the project.
 """
 
 import os

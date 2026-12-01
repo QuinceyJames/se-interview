@@ -119,9 +119,11 @@ The same label is also attached to the turn's trace (one trace per turn), so it 
 **Re-runs.** Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed
 and a re-run judges only new traffic.
 
-**Results on the scripted conversations.** 7 of 15 judged turns and 4 of 8 sessions were frustrated.
-Every frustrated session traces back to an assistant limitation: no flights on a route, an unsupported
-airport, no booking capability, and no live exchange rates.
+**Results on a run of `demo.http`.** 7 of 15 judged turns were frustrated, in 5 of the 10 conversations
+with more than one message (requests 5 to 9). Every frustrated conversation traces back to an assistant
+limitation: an unsupported airport, no flights on a route, a budget the inventory can't meet, no booking
+capability, and no live exchange rates. The model and the judge can vary between runs, so a new run may
+differ slightly.
 
 **Limits.**
 - The traveller turns are scripted, so the run tests the agent's behaviour, not real users' phrasing.
@@ -161,31 +163,16 @@ poetry run uvicorn api:app
 
 Do not use `--reload` during a demo: conversation memory is in-process and is lost on restart.
 
-## Reproduce the traces, evaluation and dataset
+## Run the demo: traces, evaluation, export and dataset
 
-```bash
-# 1. Send traffic (each question or turn becomes one trace)
-poetry run python scripts/send_queries.py                # ten varied single questions
-poetry run python scripts/send_queries.py flights        # flight search questions
-poetry run python scripts/send_queries.py conversations  # eight multi-turn conversations, one session each
-
-# 2. Frustration evaluation, attached to the spans and sessions (or POST /evaluate)
-poetry run python scripts/evaluate_frustration.py
-
-# 3. Export the spans with the Phoenix CLI (annotations included)
-mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
-  --endpoint http://localhost:6006 --project travel-assistant --limit 5000 --include-annotations
-```
-
-`exports/spans.json` in this repository is the export from the run described above (the conversations
-in `send_queries.py`). It predates the trace-level labels, so its annotations are on the spans.
-
-### Running a conversation live
-
-`demo.http` holds the live demo, one request per conversation, each testing something different:
+Everything runs from `demo.http`, in order. Open it in WebStorm, PyCharm or IntelliJ IDEA and press the run
+button beside a request. Each request is one whole conversation (`POST /conversation`): its messages are
+sent in order within one session, each message becomes its own trace, and the session's user id starts
+with the request's number (for example `1-missing-origin`).
 
 | # | Tests |
 |---|---|
+| 0 | Health check |
 | 1 | A missing departure city, then a correction |
 | 2 | A missing date |
 | 3 | An ambiguous relative date ("next Friday"), then a correction |
@@ -197,10 +184,15 @@ in `send_queries.py`). It predates the trace-level labels, so its annotations ar
 | 9 | Live data with no tool for it (currency) |
 | 10 | A happy path with a follow-up that relies on memory |
 | 11 | General travel questions answered by web search |
-| 12 | Runs the frustration judge (`POST /evaluate`) |
+| 12 | Runs the frustration judge (`POST /evaluate`) and attaches the labels |
 
-In WebStorm, PyCharm or IntelliJ IDEA, press the run button beside a request. Each conversation uses its
-own user id, prefixed with its number (for example `1-missing-origin`).
+Requests 1 to 11 send 26 messages, more than the brief's ten queries. On a new OpenRouter account, leave
+about 20 seconds between requests to stay under the rate limit.
+
+### Export the spans (Phoenix UI)
+
+In the `travel-assistant` project's **Spans** tab, use the download button above the table to export the
+spans as CSV or JSON. Exports are not committed to the repository; a run of `demo.http` reproduces them.
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
@@ -248,9 +240,8 @@ curl -X POST http://localhost:8000/conversation -H "Content-Type: application/js
 ### POST /evaluate
 
 Runs the user frustration judge on every traveller message in Phoenix that has no label yet and returns
-a summary with each new label and explanation. It is a demo convenience; the same code runs as
-`scripts/evaluate_frustration.py`, and in production this would be a scheduled job or an online
-evaluation rather than part of the assistant's API.
+a summary with each new label and explanation. It is a demo convenience; in production this would be a
+scheduled job or an online evaluation rather than part of the assistant's API.
 
 ### GET /health
 
@@ -266,11 +257,7 @@ se-interview/
 ├── flights.py                   search_flights: schema, inventory, structured results
 ├── api.py                       FastAPI app (/chat, /conversation, /evaluate), Phoenix registration, sessions
 ├── frustration.py               the user frustration judge: rubric, reading spans, logging labels
-├── scripts/
-│   ├── send_queries.py          single questions, flight questions and multi-turn conversations
-│   └── evaluate_frustration.py  runs the judge from the command line
-├── demo.http                    live demo requests, in order (JetBrains HTTP Client)
-├── exports/spans.json           span export from the Phoenix CLI
+├── demo.http                    the demo: every conversation and the judge, in order (JetBrains HTTP Client)
 ├── pyproject.toml, poetry.lock  dependencies
 ├── poetry.toml                  keeps the virtual environment in .venv
 └── .env.example                 OPENROUTER_API_KEY, PHOENIX_PROJECT_NAME
@@ -288,4 +275,4 @@ se-interview/
 - `tool_node` passes exception text to the model. Production would return only expected, safe error
   codes and let unexpected errors fail loudly.
 - OpenRouter new accounts are limited to 20 requests per minute per model; the client retries with
-  backoff and the scripts pause between messages.
+  backoff, and the demo leaves time between requests.
