@@ -173,27 +173,11 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 
 ### Running a conversation live
 
-`scripts/demo/` has one small file per scenario, numbered in demo order, each starting with a description
-of what it sends. In PyCharm or WebStorm, press the run button beside `if __name__ == "__main__":`; or
-from a terminal:
-
-```bash
-poetry run python scripts/demo/1_missing_origin.py      # traces appear under the user "live-missing-origin"
-poetry run python scripts/live_demo.py                  # list every prebuilt scenario
-```
-
-| File | Sends |
-|---|---|
-| `1_missing_origin.py` | A flight request with no departure city |
-| `2_missing_origin_correction.py` | The same, then a correction |
-| `3_unsupported_route.py` | A route the inventory doesn't have |
-| `4_unknown_airport.py` | An airport outside the inventory |
-| `5_happy_path.py` | A complete flight request and a follow-up |
-| `6_frustrated_traveller.py` | No flights, a retry, then the traveller gives up |
-| `7_web_search.py` | A general travel question |
-| `8_custom_conversation.py` | Your own turns: replace the placeholders first |
-| `batch_1` to `batch_3` | The general, flight and conversation sets from `send_queries.py` |
-| `batch_4_evaluate_frustration.py` | The frustration evaluation |
+`demo.http` holds the live demo requests in order: a health check, a missing departure city and its
+correction, an unsupported route with a retry and a frustrated traveller, an unknown airport, a happy
+path with a follow-up, a web search question, and a template for your own question. In WebStorm,
+PyCharm or IntelliJ IDEA, press the run button beside a request; follow-ups reuse the conversation's
+`session_id` automatically. Each scenario uses its own user id (for example `live-missing-origin`).
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
@@ -242,9 +226,8 @@ se-interview/
 ├── api.py                       FastAPI app, Phoenix registration, sessions and users
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
-│   ├── live_demo.py             prebuilt scenarios to run one at a time during a demo
-│   ├── demo/                    one-click files: one per scenario and batch job, plus a custom template
 │   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
+├── demo.http                    live demo requests, in order (JetBrains HTTP Client)
 ├── exports/spans.json           span export from the Phoenix CLI
 ├── pyproject.toml, poetry.lock  dependencies
 ├── poetry.toml                  keeps the virtual environment in .venv
