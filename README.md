@@ -173,11 +173,27 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 
 ### Running a conversation live
 
+`scripts/demo/` has one small file per scenario, numbered in demo order, each starting with a description
+of what it sends. In PyCharm or WebStorm, press the run button beside `if __name__ == "__main__":`; or
+from a terminal:
+
 ```bash
-poetry run python scripts/live_demo.py                  # list the prebuilt scenarios
-poetry run python scripts/live_demo.py missing-origin   # run one; traces appear under user "live-missing-origin"
-poetry run python scripts/live_custom.py                # your own turns: edit the placeholders in the file first
+poetry run python scripts/demo/1_missing_origin.py      # traces appear under the user "live-missing-origin"
+poetry run python scripts/live_demo.py                  # list every prebuilt scenario
 ```
+
+| File | Sends |
+|---|---|
+| `1_missing_origin.py` | A flight request with no departure city |
+| `2_missing_origin_correction.py` | The same, then a correction |
+| `3_unsupported_route.py` | A route the inventory doesn't have |
+| `4_unknown_airport.py` | An airport outside the inventory |
+| `5_happy_path.py` | A complete flight request and a follow-up |
+| `6_frustrated_traveller.py` | No flights, a retry, then the traveller gives up |
+| `7_web_search.py` | A general travel question |
+| `8_custom_conversation.py` | Your own turns: replace the placeholders first |
+| `batch_1` to `batch_3` | The general, flight and conversation sets from `send_queries.py` |
+| `batch_4_evaluate_frustration.py` | The frustration evaluation |
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
@@ -227,7 +243,7 @@ se-interview/
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
 │   ├── live_demo.py             prebuilt scenarios to run one at a time during a demo
-│   ├── live_custom.py           template for a custom conversation (placeholders to fill in)
+│   ├── demo/                    one-click files: one per scenario and batch job, plus a custom template
 │   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
 ├── exports/spans.json           span export from the Phoenix CLI
 ├── pyproject.toml, poetry.lock  dependencies

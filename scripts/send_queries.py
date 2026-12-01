@@ -101,12 +101,11 @@ def send(message: str, session_id: str | None = None, user_id: str | None = None
     return body["response"].replace("\n", " "), body["session_id"], seconds
 
 
-def main() -> None:
-    name = sys.argv[1] if len(sys.argv) > 1 else "general"
+def run_set(name: str, only: set[str] | None = None) -> None:
+    """Send one query set. For "conversations", `only` limits it to the given traveller ids."""
     if name not in QUERY_SETS:
         sys.exit(f"Unknown query set '{name}'. Choose from: {', '.join(QUERY_SETS)}")
     if name == "conversations":
-        only = set(sys.argv[2:])  # optional traveller ids to run; default is all
         for user_id, turns in CONVERSATIONS:
             if only and user_id not in only:
                 continue
@@ -121,6 +120,10 @@ def main() -> None:
         answer, _, seconds = send(query)
         print(f"{number:>2}. [{seconds:4.1f}s] {query}\n    -> {answer[:160]}\n")
         time.sleep(PAUSE_SECONDS)
+
+
+def main() -> None:
+    run_set(sys.argv[1] if len(sys.argv) > 1 else "general", set(sys.argv[2:]))
 
 
 if __name__ == "__main__":

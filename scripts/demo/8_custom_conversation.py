@@ -1,17 +1,13 @@
-"""A conversation of your own to run live: replace the placeholders, then run it.
-
-    poetry run python scripts/live_custom.py
+"""Your own conversation: replace the placeholders below, then press play.
 
 Each item in TURNS is one traveller message, sent in order within one conversation.
-Delete lines you don't need; add more as needed. The script refuses to run while any
-placeholder in angle brackets is left.
+Delete lines you don't need. It refuses to run while a placeholder in angle brackets is
+left. Find it in Phoenix under the user "live-custom".
 """
 
 import sys
 
-from live_demo import run
-
-USER_ID = "live-custom"
+from _shared import run
 
 TURNS = [
     "<first traveller message, e.g. Find me a flight from Vancouver to London on December 30>",
@@ -19,9 +15,8 @@ TURNS = [
     "<another follow-up, or delete this line>",
 ]
 
-
 if __name__ == "__main__":
     unfinished = [turn for turn in TURNS if turn.startswith("<")]
     if unfinished:
         sys.exit(f"Replace or delete the placeholders first: {unfinished}")
-    run(USER_ID, TURNS)
+    run("live-custom", TURNS)
