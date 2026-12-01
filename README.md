@@ -173,11 +173,10 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 
 ### Running a conversation live
 
-`demo.http` holds the live demo requests in order: a health check, a missing departure city and its
-correction, an unsupported route with a retry and a frustrated traveller, an unknown airport, a happy
-path with a follow-up, a web search question, and a template for your own question. In WebStorm,
-PyCharm or IntelliJ IDEA, press the run button beside a request; follow-ups reuse the conversation's
-`session_id` automatically. Each scenario uses its own user id (for example `live-missing-origin`).
+`demo.http` holds the live demo, one request per conversation, in order: a missing departure city and
+its correction, a frustrated traveller, an unknown airport, a happy path with a follow-up, a web search
+question, and a template for your own messages. In WebStorm, PyCharm or IntelliJ IDEA, press the run
+button beside a request. Each uses its own user id (for example `live-missing-origin`).
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
@@ -211,6 +210,17 @@ curl -X POST http://localhost:8000/chat -H "Content-Type: application/json" \
   -d '{"message": "From Toronto", "session_id": "3f2b6c1e-...", "user_id": "demo"}'
 ```
 
+### POST /conversation
+
+Sends several messages in order within one conversation and returns every reply. Each message is still
+its own trace in Phoenix, in one session.
+
+```bash
+curl -X POST http://localhost:8000/conversation -H "Content-Type: application/json" \
+  -d '{"messages": ["Find me a flight to Lisbon next Friday", "From Toronto"], "user_id": "demo"}'
+# {"session_id": "...", "exchanges": [{"message": "...", "response": "..."}, ...]}
+```
+
 ### GET /health
 
 ```bash
@@ -223,7 +233,7 @@ curl http://localhost:8000/health
 se-interview/
 ├── agent.py                     LangGraph graph, system prompt, tool node, memory
 ├── flights.py                   search_flights: schema, inventory, structured results
-├── api.py                       FastAPI app, Phoenix registration, sessions and users
+├── api.py                       FastAPI app (/chat, /conversation), Phoenix registration, sessions and users
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
 │   └── evaluate_frustration.py  frustration evaluation -> span and session annotations

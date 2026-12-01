@@ -37,18 +37,47 @@ class ChatResponse(BaseModel):
     session_id: str  # send this back to continue the conversation
 
 
+def reply(message: str, session_id: str, user_id: str | None) -> str:
+    """Run one traveller message through the agent within a conversation and return the reply."""
+    # Every span created inside this block is tagged with session.id and user.id, so Phoenix
+    # groups the conversation's traces into one session.
+    with using_attributes(session_id=session_id, user_id=user_id or "anonymous"):
+        result = agent.invoke(
+            {"messages": [HumanMessage(content=message)]},  # only the new message
+            config={"configurable": {"thread_id": session_id}},  # memory: same id, same conversation
+        )
+    return result["messages"][-1].content
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     """Send a message to the agent and get a response. Reuse session_id to continue a conversation."""
     session_id = request.session_id or str(uuid.uuid4())
-    # Every span created inside this block is tagged with session.id and user.id, so Phoenix
-    # groups the conversation's traces into one session.
-    with using_attributes(session_id=session_id, user_id=request.user_id or "anonymous"):
-        result = agent.invoke(
-            {"messages": [HumanMessage(content=request.message)]},  # only the new message
-            config={"configurable": {"thread_id": session_id}},  # memory: same id, same conversation
-        )
-    return ChatResponse(response=result["messages"][-1].content, session_id=session_id)
+    return ChatResponse(response=reply(request.message, session_id, request.user_id), session_id=session_id)
+
+
+class ConversationRequest(BaseModel):
+    messages: list[str]  # traveller messages, sent in order within one conversation
+    session_id: str | None = None  # omit to start a new conversation
+    user_id: str | None = None
+
+
+class Exchange(BaseModel):
+    message: str
+    response: str
+
+
+class ConversationResponse(BaseModel):
+    session_id: str
+    exchanges: list[Exchange]
+
+
+@app.post("/conversation", response_model=ConversationResponse)
+def conversation(request: ConversationRequest):
+    """Send several messages in order within one conversation; each becomes its own trace."""
+    session_id = request.session_id or str(uuid.uuid4())
+    exchanges = [Exchange(message=m, response=reply(m, session_id, request.user_id)) for m in request.messages]
+    return ConversationResponse(session_id=session_id, exchanges=exchanges)
 
 
 @app.get("/health")

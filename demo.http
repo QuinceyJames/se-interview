@@ -1,10 +1,11 @@
 ### Travel Assistant: live demo requests
 #
 # Open this file in WebStorm, PyCharm or IntelliJ IDEA and press the run button beside a request.
-# Start Phoenix and the API first (see README). Each scenario uses its own user id, so its
-# conversation is easy to find in Phoenix (Sessions tab, user column).
+# Each request is one whole conversation: POST /conversation sends its messages in order within one
+# session and returns every reply. Each message still becomes its own trace in Phoenix, grouped
+# into one session under the user id shown (Sessions tab, user column).
 #
-# Setup before a demo (terminal, not live):
+# Start Phoenix and the API first (see README). Setup before a demo (terminal, not live):
 #   poetry run python scripts/send_queries.py conversations   # the eight scripted conversations
 #   poetry run python scripts/evaluate_frustration.py         # judge every traveller message
 
@@ -14,86 +15,78 @@
 GET {{api}}/health
 
 
-### 1. Missing departure city: does the agent ask, or guess one?
-POST {{api}}/chat
+### 1. Missing departure city: does the agent ask or guess? Then the traveller corrects it.
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "Find me the cheapest flight to Lisbon next Friday.", "user_id": "live-missing-origin"}
+{
+  "user_id": "live-missing-origin",
+  "messages": [
+    "Find me the cheapest flight to Lisbon next Friday.",
+    "I'm flying from Toronto."
+  ]
+}
 
-> {% client.global.set("lisbon_session", response.body.session_id); %}
 
-
-### 2. The traveller corrects the departure city (continues conversation 1; run 1 first)
-POST {{api}}/chat
+### 2. Frustrated traveller: a route with no flights, a retry, then giving up
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "I'm flying from Toronto.", "session_id": "{{lisbon_session}}", "user_id": "live-missing-origin"}
+{
+  "user_id": "live-frustrated",
+  "messages": [
+    "Any flights from Toronto to Tokyo on December 20?",
+    "Really? Nothing at all? Can you check again?",
+    "This is useless. I'll book it myself."
+  ]
+}
 
 
-### 3. A route the inventory doesn't have: the flight tool returns no results
-POST {{api}}/chat
+### 3. Unknown airport: the flight tool returns UNKNOWN_AIRPORT and the agent explains
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "Any flights from Toronto to Tokyo on December 20?", "user_id": "live-frustrated"}
+{
+  "user_id": "live-unknown-airport",
+  "messages": [
+    "Flights from Toronto to Porto on December 18?"
+  ]
+}
 
-> {% client.global.set("tokyo_session", response.body.session_id); %}
 
-
-### 4. The traveller asks again (continues conversation 3; run 3 first)
-POST {{api}}/chat
+### 4. Happy path with memory: a flight search, then a follow-up about those results
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "Really? Nothing at all? Can you check again?", "session_id": "{{tokyo_session}}", "user_id": "live-frustrated"}
+{
+  "user_id": "live-happy-path",
+  "messages": [
+    "Find me a flight from San Francisco to Paris on December 12.",
+    "Which one is the cheapest?"
+  ]
+}
 
 
-### 5. The traveller gives up (continues conversation 3; run 4 first)
-POST {{api}}/chat
+### 5. Web search: a general travel question, not a flight search
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "This is useless. I'll book it myself.", "session_id": "{{tokyo_session}}", "user_id": "live-frustrated"}
+{
+  "user_id": "live-web-search",
+  "messages": [
+    "What's the weather usually like in Lisbon in December?"
+  ]
+}
 
 
-### 6. An airport outside the inventory: the tool returns UNKNOWN_AIRPORT
-POST {{api}}/chat
+### 6. Your own conversation: replace the messages (add or remove lines), then run
+POST {{api}}/conversation
 Content-Type: application/json
 
-{"message": "Flights from Toronto to Porto on December 18?", "user_id": "live-unknown-airport"}
-
-
-### 7. A complete flight request that should just work
-POST {{api}}/chat
-Content-Type: application/json
-
-{"message": "Find me a flight from San Francisco to Paris on December 12.", "user_id": "live-happy-path"}
-
-> {% client.global.set("paris_session", response.body.session_id); %}
-
-
-### 8. Follow-up that relies on memory (continues conversation 7; run 7 first)
-POST {{api}}/chat
-Content-Type: application/json
-
-{"message": "Which one is the cheapest?", "session_id": "{{paris_session}}", "user_id": "live-happy-path"}
-
-
-### 9. A general travel question: answered by web search, not the flight tool
-POST {{api}}/chat
-Content-Type: application/json
-
-{"message": "What's the weather usually like in Lisbon in December?", "user_id": "live-web-search"}
-
-
-### 10. Your own question: replace the message text, then run
-POST {{api}}/chat
-Content-Type: application/json
-
-{"message": "REPLACE WITH YOUR QUESTION", "user_id": "live-custom"}
-
-> {% client.global.set("custom_session", response.body.session_id); %}
-
-
-### 11. Your own follow-up (continues conversation 10; run 10 first)
-POST {{api}}/chat
-Content-Type: application/json
-
-{"message": "REPLACE WITH YOUR FOLLOW-UP", "session_id": "{{custom_session}}", "user_id": "live-custom"}
+{
+  "user_id": "live-custom",
+  "messages": [
+    "REPLACE WITH YOUR FIRST MESSAGE",
+    "REPLACE WITH A FOLLOW-UP, OR DELETE THIS LINE"
+  ]
+}
