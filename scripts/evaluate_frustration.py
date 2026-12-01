@@ -20,6 +20,9 @@ Method
 4. Log `frustrated` (score 1) or `not_frustrated` (score 0), with the judge's explanation, on
    each judged span. A session is `frustrated` if any of its turns is.
 
+Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed and
+a re-run only judges new traffic.
+
 Run it with Phoenix running and traces in the project:
 
     poetry run python scripts/evaluate_frustration.py
@@ -98,11 +101,29 @@ def load_turns(client: Client) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["session_id", "turn"]).reset_index(drop=True)
 
 
+def existing_labels(client: Client, span_ids: list[str]) -> pd.DataFrame:
+    """user_frustration labels already attached to these spans, one row per span."""
+    if not span_ids:
+        return pd.DataFrame(columns=["span_id", "label", "score"])
+    found = client.spans.get_span_annotations_dataframe(
+        span_ids=span_ids, project_identifier=PROJECT, include_annotation_names=["user_frustration"]
+    )
+    if found.empty:
+        return pd.DataFrame(columns=["span_id", "label", "score"])
+    return pd.DataFrame({
+        "span_id": found.index, "label": found["result.label"].values, "score": found["result.score"].values,
+    }).drop_duplicates("span_id")
+
+
 def main() -> None:
     client = Client()  # Phoenix at http://localhost:6006 by default
     turns = load_turns(client)
-    to_judge = turns[turns.turn > 1]  # a first message has no assistant behaviour to react to
-    print(f"Judging {len(to_judge)} turns in {to_judge.session_id.nunique()} sessions with {JUDGE_MODEL}\n")
+    judgeable = turns[turns.turn > 1]  # a first message has no assistant behaviour to react to
+    already = existing_labels(client, list(judgeable.span_id))
+    to_judge = judgeable[~judgeable.span_id.isin(already.span_id)]  # only spans without a label yet
+    print(f"{len(already)} turns already judged; judging {len(to_judge)} new turns with {JUDGE_MODEL}\n")
+    if to_judge.empty:
+        return
 
     openrouter = {"api_key": os.getenv("OPENROUTER_API_KEY"), "base_url": "https://openrouter.ai/api/v1"}
     judge = ClassificationEvaluator(
@@ -124,7 +145,7 @@ def main() -> None:
                          "score": score.score, "explanation": score.explanation})
     results = to_judge.merge(pd.DataFrame(results), on="span_id")
 
-    # Attach one annotation to each judged span.
+    # Attach one annotation to each newly judged span.
     client.spans.log_span_annotations_dataframe(
         dataframe=results.set_index("span_id")[["label", "score", "explanation"]],
         annotation_name="user_frustration",
@@ -132,11 +153,15 @@ def main() -> None:
         sync=True,
     )
 
-    # Roll up: a session is frustrated if any of its turns is.
-    sessions = results.groupby("session_id").agg(score=("score", "max"), turns=("turn", "max"),
-                                                 frustrated_turns=("score", "sum"))
+    # Roll up the sessions that gained new labels, counting their earlier labels too:
+    # a session is frustrated if any of its turns is.
+    all_labels = pd.concat([results[["span_id", "score"]], already[["span_id", "score"]]])
+    labelled = judgeable.merge(all_labels, on="span_id")
+    labelled = labelled[labelled.session_id.isin(results.session_id)]
+    sessions = labelled.groupby("session_id").agg(score=("score", "max"), turns=("score", "size"),
+                                                  frustrated_turns=("score", "sum"))
     sessions["label"] = sessions["score"].map({1.0: "frustrated", 0.0: "not_frustrated"})
-    sessions["explanation"] = [f"{int(s.frustrated_turns)} of {int(s.turns)} turns judged frustrated"
+    sessions["explanation"] = [f"{int(s.frustrated_turns)} of {int(s.turns)} judged turns frustrated"
                                for s in sessions.itertuples()]
     client.sessions.log_session_annotations_dataframe(
         dataframe=sessions[["label", "score", "explanation"]],
@@ -146,8 +171,8 @@ def main() -> None:
     )
 
     print(results[["turn", "label", "user_message"]].to_string(index=False, max_colwidth=70))
-    print(f"\nFrustrated turns: {int(results.score.sum())} of {len(results)}. "
-          f"Frustrated sessions: {int(sessions.score.sum())} of {len(sessions)}.")
+    print(f"\nNewly judged: {int(results.score.sum())} of {len(results)} turns frustrated, "
+          f"across {len(sessions)} sessions ({int(sessions.score.sum())} frustrated).")
 
 
 if __name__ == "__main__":

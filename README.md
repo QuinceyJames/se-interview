@@ -112,6 +112,9 @@ fixed that.
 label `frustrated` or `not_frustrated`, score 1 or 0, and the judge's explanation. Each session gets
 `session_frustration`, which is `frustrated` if any of its turns is.
 
+**Re-runs.** Spans that already have a `user_frustration` label are skipped, so earlier results stay fixed
+and a re-run judges only new traffic.
+
 **Results on the scripted conversations.** 7 of 15 judged turns and 4 of 8 sessions were frustrated.
 Every frustrated session traces back to an assistant limitation: no flights on a route, an unsupported
 airport, no booking capability, and no live exchange rates.
