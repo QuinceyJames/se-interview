@@ -50,6 +50,16 @@ poetry run uvicorn api:app --reload
 
 The API will be available at `http://localhost:8000`.
 
+## Sending test queries
+
+With Phoenix and the API running, send a varied set of ten travel questions, one after another:
+
+```bash
+poetry run python scripts/send_queries.py
+```
+
+Each question becomes one trace in the `travel-assistant` project.
+
 ## API Endpoints
 
 ### POST /chat
@@ -89,6 +99,8 @@ se-interview/
 ├── .env.example     # Environment variable template
 ├── README.md        # This file
 ├── agent.py         # LangGraph agent implementation
+├── scripts/
+│   └── send_queries.py  # Sends ten test questions to the API
 └── api.py           # FastAPI server
 ```
 
