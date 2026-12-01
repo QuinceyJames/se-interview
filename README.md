@@ -243,6 +243,12 @@ Runs the user frustration judge on every traveller message in Phoenix that has n
 a summary with each new label and explanation. It is a demo convenience; in production this would be a
 scheduled job or an online evaluation rather than part of the assistant's API.
 
+```bash
+curl -X POST http://localhost:8000/evaluate
+# {"already_judged": 0, "newly_judged": 15, "newly_frustrated": 7, "sessions_updated": 10,
+#  "results": [{"session_id": "...", "turn": 2, "user_message": "...", "label": "...", "explanation": "..."}, ...]}
+```
+
 ### GET /health
 
 ```bash
