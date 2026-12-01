@@ -28,6 +28,18 @@ cp .env.example .env
 OPENROUTER_API_KEY=your_actual_api_key
 ```
 
+## Running Phoenix
+
+The agent sends traces to [Arize Phoenix](https://arize.com/docs/phoenix). Start it locally before the API:
+
+```bash
+uvx arize-phoenix serve
+# or: docker run -p 6006:6006 -p 4317:4317 arizephoenix/phoenix:latest
+```
+
+Open http://localhost:6006. Traces appear in the `travel-assistant` project. To send them elsewhere, set
+`PHOENIX_COLLECTOR_ENDPOINT`.
+
 ## Running the API
 
 Start the FastAPI server:

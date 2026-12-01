@@ -1,10 +1,17 @@
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from langchain_core.messages import HumanMessage
+from phoenix.otel import register
 from pydantic import BaseModel
-from agent import build_agent
 
 load_dotenv()
+
+# Send traces to Phoenix (http://localhost:6006 by default). auto_instrument=True finds the
+# installed OpenInference instrumentor for LangChain, which also covers LangGraph, and turns
+# every graph step, model call and tool call into a span.
+tracer_provider = register(project_name="travel-assistant", auto_instrument=True)
+
+from agent import build_agent  # noqa: E402  (imported after tracing is set up)
 
 agent = build_agent()
 
