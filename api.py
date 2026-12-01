@@ -14,7 +14,6 @@ load_dotenv()
 # installed OpenInference instrumentor for LangChain, which also covers LangGraph, and turns
 # every graph step, model call and tool call into a span.
 tracer_provider = register(project_name=os.getenv("PHOENIX_PROJECT_NAME", "travel-assistant"), auto_instrument=True)
-tracer = tracer_provider.get_tracer(__name__)
 
 from agent import build_agent  # noqa: E402  (imported after tracing is set up)
 
@@ -45,17 +44,11 @@ def chat(request: ChatRequest):
     # Every span created inside this block is tagged with session.id and user.id, so Phoenix
     # groups the conversation's traces into one session.
     with using_attributes(session_id=session_id, user_id=request.user_id or "anonymous"):
-        # One readable top-level span per turn: its input is the traveller's message and its
-        # output is the reply, so sessions read like a chat and evaluations get clean inputs.
-        with tracer.start_as_current_span("chat_turn", openinference_span_kind="agent") as span:
-            span.set_input(request.message)
-            result = agent.invoke(
-                {"messages": [HumanMessage(content=request.message)]},  # only the new message
-                config={"configurable": {"thread_id": session_id}},  # memory: same id, same conversation
-            )
-            reply = result["messages"][-1].content
-            span.set_output(reply)
-    return ChatResponse(response=reply, session_id=session_id)
+        result = agent.invoke(
+            {"messages": [HumanMessage(content=request.message)]},  # only the new message
+            config={"configurable": {"thread_id": session_id}},  # memory: same id, same conversation
+        )
+    return ChatResponse(response=result["messages"][-1].content, session_id=session_id)
 
 
 @app.get("/health")

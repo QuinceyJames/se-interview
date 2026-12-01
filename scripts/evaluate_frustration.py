@@ -1,21 +1,24 @@
 """User frustration evaluation.
 
-For every conversation turn traced in Phoenix, an LLM judge decides whether the traveller's
-message expresses frustration with what the assistant did before it. The result is attached
-to the turn's span as the annotation `user_frustration`, and rolled up to the session as
-`session_frustration`.
+For every traveller message traced in Phoenix, an LLM judge decides whether it expresses
+frustration with what the assistant did before it. The result is attached to the LLM span
+that received the message, as the annotation `user_frustration`, and rolled up to the
+session as `session_frustration`.
 
 Method
-1. Read the `chat_turn` spans (one per traveller message) from Phoenix.
-2. For each turn after the first, rebuild the conversation that came before it in the same
-   session. A first message has nothing to react to, so it is not judged.
-3. Judge the turn with a custom Phoenix ClassificationEvaluator. It receives the earlier
+1. Read the LLM spans from Phoenix and keep, for each turn, the first model call: the one
+   whose input ends with the traveller's new message. Its recorded input messages already
+   hold the whole conversation so far, so nothing has to be rebuilt.
+2. Split that input into the conversation before the message (traveller and assistant text,
+   with tool calls shown compactly and tool payloads removed) and the message itself. A
+   first message has nothing to react to, so it is not judged.
+3. Judge it with a custom Phoenix ClassificationEvaluator. It receives the earlier
    conversation and the traveller's latest message separately. Its rubric follows the
    structure of Phoenix's built-in User Friction prompt, narrowed to frustration: negative
    emotion about the assistant's behaviour. Calm corrections and retries are excluded, and
    ambiguous cases default to not_frustrated.
 4. Log `frustrated` (score 1) or `not_frustrated` (score 0), with the judge's explanation, on
-   each judged turn span. A session is `frustrated` if any of its turns is.
+   each judged span. A session is `frustrated` if any of its turns is.
 
 Run it with Phoenix running and traces in the project:
 
@@ -23,6 +26,7 @@ Run it with Phoenix running and traces in the project:
 """
 
 import os
+import re
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -57,28 +61,41 @@ Judge only what the message expresses. Corrections and retries are not frustrati
 Answer frustrated or not_frustrated."""
 
 
+def render(message: dict) -> str | None:
+    """One readable line for a recorded message; None for system prompts and tool payloads."""
+    role, content = message.get("message.role"), message.get("message.content")
+    if role == "user":
+        return f"User: {content}"
+    if role == "assistant" and content:
+        return f"Assistant: {content}"
+    if role == "assistant":  # a tool call with no text
+        names = re.findall(r"tool_call\.function\.name['\"]?\s*:\s*['\"]([\w-]+)", str(message.get("message.tool_calls")))
+        return f"Assistant: [called {', '.join(names) or 'a tool'}]"
+    return None
+
+
 def load_turns(client: Client) -> pd.DataFrame:
-    """One row per traveller message, in conversation order."""
+    """One row per traveller message: the first model call of each turn."""
     spans = client.spans.get_spans_dataframe(
-        # Only turns that completed: a failed request has no reply for the traveller to react to.
-        query=SpanQuery().where("name == 'chat_turn' and status_code != 'ERROR'"),
-        project_name=PROJECT, limit=10000, timeout=60
+        # A failed call has no reply for the traveller to react to.
+        query=SpanQuery().where("span_kind == 'LLM' and status_code != 'ERROR'"),
+        project_name=PROJECT, limit=10000, timeout=60,
     )
-    turns = pd.DataFrame({
-        "span_id": spans["context.span_id"],
-        "session_id": spans["attributes.session.id"],
-        "start_time": pd.to_datetime(spans["start_time"]),
-        "user_message": spans["attributes.input.value"],
-        "assistant_reply": spans["attributes.output.value"],
-    }).sort_values(["session_id", "start_time"]).reset_index(drop=True)
-    turns["turn"] = turns.groupby("session_id").cumcount() + 1
-    return turns
-
-
-def conversation_before(turns: pd.DataFrame, session_id: str, turn: int) -> str:
-    """The conversation up to, but not including, the given turn."""
-    earlier = turns[(turns.session_id == session_id) & (turns.turn < turn)]
-    return "\n".join(f"User: {row.user_message}\nAssistant: {row.assistant_reply}" for row in earlier.itertuples())
+    rows = []
+    for span_id, session_id, messages in zip(
+        spans["context.span_id"], spans["attributes.session.id"], spans["attributes.llm.input_messages"]
+    ):
+        messages = list(messages) if isinstance(messages, (list, tuple)) else []
+        if not messages or messages[-1].get("message.role") != "user":
+            continue  # a later call in the same turn: its input ends with a tool result
+        rows.append({
+            "span_id": span_id,
+            "session_id": session_id,
+            "turn": sum(m.get("message.role") == "user" for m in messages),
+            "conversation": "\n".join(line for line in map(render, messages[:-1]) if line),
+            "user_message": messages[-1].get("message.content"),
+        })
+    return pd.DataFrame(rows).sort_values(["session_id", "turn"]).reset_index(drop=True)
 
 
 def main() -> None:
@@ -100,14 +117,14 @@ def main() -> None:
     results = []
     for row in to_judge.itertuples():
         score = judge.evaluate({
-            "conversation": conversation_before(turns, row.session_id, row.turn),
+            "conversation": row.conversation,
             "user_message": row.user_message,
         })[0]
         results.append({"span_id": row.span_id, "label": score.label,
                          "score": score.score, "explanation": score.explanation})
     results = to_judge.merge(pd.DataFrame(results), on="span_id")
 
-    # Attach one annotation to each turn span.
+    # Attach one annotation to each judged span.
     client.spans.log_span_annotations_dataframe(
         dataframe=results.set_index("span_id")[["label", "score", "explanation"]],
         annotation_name="user_frustration",

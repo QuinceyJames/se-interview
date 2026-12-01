@@ -14,7 +14,7 @@ moments are collected into a Phoenix dataset.
 | Prompt | A travel system prompt that includes today's date |
 | Robustness | Tool failures come back to the model as results; model calls retry on rate limits |
 | Memory | Multi-turn conversations with a LangGraph checkpointer |
-| Observability | OpenInference auto-instrumentation to Phoenix, sessions and users, a readable span per turn |
+| Observability | OpenInference auto-instrumentation to Phoenix, with sessions and users |
 | Evaluation | A user frustration evaluation attached to each turn's span, rolled up to sessions |
 | Dataset | `frustrated-interactions`, built in Phoenix from the evaluation results |
 
@@ -22,10 +22,7 @@ moments are collected into a Phoenix dataset.
 
 ```
 POST /chat {message, session_id?, user_id?}
-     │
-     ▼
-chat_turn  (AGENT span: input = traveller's message, output = reply; tagged with session.id, user.id)
-     │
+     │   (every span tagged with session.id and user.id)
      ▼
 LangGraph:  START ─► llm_call ──tool calls?──► tool_node ─┐
                        ▲            │ no                  │
@@ -82,18 +79,18 @@ Tools:  search_flights     offline flight inventory: typed, structured, determin
 - **Sessions and users.** Each request runs inside OpenInference's `using_attributes`, which tags every
   span with `session.id` and `user.id`, so Phoenix groups a conversation's traces into one session. The
   same id is the LangGraph `thread_id`, so a session in Phoenix always shows the history the model saw.
-- **A readable span per turn.** `api.py` wraps each request in a manual `chat_turn` span whose input is
-  the traveller's message and whose output is the reply. Sessions read like a chat, and the evaluation
-  has clean inputs.
 
 ## Evaluation methodology
 
 **Question.** Did the traveller's message express frustration with what the assistant did before it?
 
-**Unit.** One traveller message: the `chat_turn` span of each turn after the first. Frustration is a
-reaction, so it is judged on the message together with the conversation that preceded it. A first
-message has nothing to react to and is not judged, as Phoenix's docs recommend for session-based
-evaluation.
+**Unit.** One traveller message, judged on the first model call of its turn: the `ChatOpenAI` span whose
+input ends with that message. Phoenix's User Friction docs point to LLM spans "that preserve multi-turn
+conversation history", and this span's recorded input messages already hold the whole conversation, so
+nothing is rebuilt and no custom span is needed. Frustration is a reaction, so the message is judged
+together with what came before it (traveller and assistant text, tool calls shown compactly, tool
+payloads removed). A first message has nothing to react to and is not judged, as Phoenix's docs
+recommend for session-based evaluation.
 
 **Judge.** A custom Phoenix `ClassificationEvaluator` running `gpt-4o-mini` (through OpenRouter) at
 temperature 0. It receives the earlier conversation and the latest message as separate inputs, so it
@@ -111,11 +108,11 @@ follows the built-in prompt's structure but narrows it:
 A first version without the rubric labelled a calm correction as frustrated; the explicit exclusions
 fixed that.
 
-**Results attached to spans.** Each judged `chat_turn` span gets the annotation `user_frustration`:
+**Results attached to spans.** Each judged `ChatOpenAI` span gets the annotation `user_frustration`:
 label `frustrated` or `not_frustrated`, score 1 or 0, and the judge's explanation. Each session gets
 `session_frustration`, which is `frustrated` if any of its turns is.
 
-**Results on the scripted conversations.** 6 of 15 judged turns and 4 of 8 sessions were frustrated.
+**Results on the scripted conversations.** 7 of 15 judged turns and 4 of 8 sessions were frustrated.
 Every frustrated session traces back to an assistant limitation: no flights on a route, an unsupported
 airport, no booking capability, and no live exchange rates.
 
@@ -125,8 +122,8 @@ airport, no booking capability, and no live exchange rates.
 - The judge is a model and can be wrong, and borderline messages can flip between runs. Its labels should
   be checked against human labels on a sample (Phoenix supports human annotations on the same spans)
   before the numbers are trusted.
-- Each dataset example holds the frustrated message only. To retest a fix, replay the model call that
-  caused the frustration, which holds the full conversation (see "Testing a fix" below).
+- Because the label sits on a model-call span, each dataset example carries the full conversation and
+  the tool definitions, so examples can be replayed in the Playground or used in experiments.
 
 ## Setup
 
@@ -218,7 +215,7 @@ curl http://localhost:8000/health
 se-interview/
 ├── agent.py                     LangGraph graph, system prompt, tool node, memory
 ├── flights.py                   search_flights: schema, inventory, structured results
-├── api.py                       FastAPI app, Phoenix registration, sessions, chat_turn span
+├── api.py                       FastAPI app, Phoenix registration, sessions and users
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
 │   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
