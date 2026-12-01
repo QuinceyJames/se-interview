@@ -176,7 +176,8 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 `demo.http` holds the live demo, one request per conversation, in order: a missing departure city and
 its correction, a frustrated traveller, an unknown airport, a happy path with a follow-up, a web search
 question, and a template for your own messages. In WebStorm, PyCharm or IntelliJ IDEA, press the run
-button beside a request. Each uses its own user id (for example `live-missing-origin`).
+button beside a request. Each uses its own user id, prefixed with the request's number (for example
+`1-live-missing-origin`).
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 

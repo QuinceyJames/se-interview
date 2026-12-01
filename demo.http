@@ -3,7 +3,8 @@
 # Open this file in WebStorm, PyCharm or IntelliJ IDEA and press the run button beside a request.
 # Each request is one whole conversation: POST /conversation sends its messages in order within one
 # session and returns every reply. Each message still becomes its own trace in Phoenix, grouped
-# into one session under the user id shown (Sessions tab, user column).
+# into one session under the user id shown, which starts with the request's number
+# (Sessions tab, user column).
 #
 # Start Phoenix and the API first (see README). Setup before a demo (terminal, not live):
 #   poetry run python scripts/send_queries.py conversations   # the eight scripted conversations
@@ -20,7 +21,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-missing-origin",
+  "user_id": "1-live-missing-origin",
   "messages": [
     "Find me the cheapest flight to Lisbon next Friday.",
     "I'm flying from Toronto."
@@ -33,7 +34,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-frustrated",
+  "user_id": "2-live-frustrated",
   "messages": [
     "Any flights from Toronto to Tokyo on December 20?",
     "Really? Nothing at all? Can you check again?",
@@ -47,7 +48,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-unknown-airport",
+  "user_id": "3-live-unknown-airport",
   "messages": [
     "Flights from Toronto to Porto on December 18?"
   ]
@@ -59,7 +60,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-happy-path",
+  "user_id": "4-live-happy-path",
   "messages": [
     "Find me a flight from San Francisco to Paris on December 12.",
     "Which one is the cheapest?"
@@ -72,7 +73,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-web-search",
+  "user_id": "5-live-web-search",
   "messages": [
     "What's the weather usually like in Lisbon in December?"
   ]
@@ -84,7 +85,7 @@ POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "live-custom",
+  "user_id": "6-live-custom",
   "messages": [
     "REPLACE WITH YOUR FIRST MESSAGE",
     "REPLACE WITH A FOLLOW-UP, OR DELETE THIS LINE"
