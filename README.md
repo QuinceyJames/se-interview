@@ -21,7 +21,7 @@ moments are collected into a Phoenix dataset.
 ## Architecture
 
 ```
-POST /chat {message, session_id?, user_id?}
+POST /chat {message, session_id?, user_id?}   or   POST /conversation {messages[], ...}
      │   (every span tagged with session.id and user.id)
      ▼
 LangGraph:  START ─► llm_call ──tool calls?──► tool_node ─┐
@@ -66,8 +66,8 @@ Tools:  search_flights     offline flight inventory: typed, structured, determin
 
 ## Observability
 
-- **Instrumentation.** `api.py` calls `phoenix.otel.register(project_name="travel-assistant",
-  auto_instrument=True)` before the agent is built. That enables the OpenInference LangChain
+- **Instrumentation.** `api.py` calls `phoenix.otel.register(project_name=..., auto_instrument=True)`
+  (project `travel-assistant`, or `PHOENIX_PROJECT_NAME`) before the agent is built. That enables the OpenInference LangChain
   instrumentor, which records every LangGraph step, LLM call and tool call as an OpenTelemetry span.
   The agent code is unchanged by it.
 - **OpenTelemetry and OpenInference.** OpenTelemetry is the open standard for recording and sending
@@ -177,7 +177,8 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
   --endpoint http://localhost:6006 --project travel-assistant --limit 5000 --include-annotations
 ```
 
-`exports/spans.json` in this repository is the export from the run described above.
+`exports/spans.json` in this repository is the export from the run described above (the conversations
+in `send_queries.py`). It predates the trace-level labels, so its annotations are on the spans.
 
 ### Running a conversation live
 
@@ -272,7 +273,7 @@ se-interview/
 ├── exports/spans.json           span export from the Phoenix CLI
 ├── pyproject.toml, poetry.lock  dependencies
 ├── poetry.toml                  keeps the virtual environment in .venv
-└── .env.example                 OPENROUTER_API_KEY
+└── .env.example                 OPENROUTER_API_KEY, PHOENIX_PROJECT_NAME
 ```
 
 ## Known limitations

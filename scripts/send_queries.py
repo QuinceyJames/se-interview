@@ -1,6 +1,7 @@
 """Send a set of travel questions to the running API, one after another.
 
-Each question becomes one trace in Phoenix (project `travel-assistant`). The set is
+Each question becomes one trace in Phoenix (project `travel-assistant` unless
+PHOENIX_PROJECT_NAME is set when the API starts). The set is
 deliberately varied: questions the web search handles well, a follow-up that relies on
 context, requests the assistant has no tool for, and one outside travel.
 
@@ -42,45 +43,69 @@ FLIGHTS = [
 # Each conversation is one traveller: its turns share a session_id, so the agent remembers
 # earlier turns and Phoenix groups them into one session.
 CONVERSATIONS = [
-    ("traveller-amy", [
-        "Suggest a 3-day itinerary for Paris.",
-        "Which of those neighbourhoods is safest at night?",
-    ]),
-    ("traveller-ben", [
-        "Find me the cheapest flight to Lisbon next Friday.",
-        "I'm flying from Toronto.",
-        "Which one leaves latest in the day?",
-    ]),
-    ("traveller-cara", [
-        "Any flights from Toronto to Tokyo on December 20?",
-        "Really? Nothing at all? Can you check again?",
-        "This is useless. I'll book it myself.",
-    ]),
-    ("traveller-dana", [
-        "Flights from Toronto to Porto on December 18?",
-        "Porto, in Portugal. It's a big city, surely you can find it.",
-        "Then why do you say you can help with flights?",
-    ]),
-    ("traveller-eli", [
-        "I want to fly Vancouver to London on December 30 for under $250.",
-        "Nothing at all? What's the cheapest you can find then?",
-        "Fine. That's way over my budget though.",
-    ]),
-    ("traveller-fay", [
-        "Find me a flight from San Francisco to Paris on December 12.",
-        "Great, book the cheapest one for me.",
-        "What do you mean you can't book it? What's the point of you then?",
-    ]),
-    ("traveller-gus", [
-        "What's the weather usually like in Lisbon in December?",
-        "Any must-see attractions there for a first-timer?",
-        "Great tips, thanks!",
-    ]),
-    ("traveller-hana", [
-        "How much is 500 euros in Canadian dollars today?",
-        "You still haven't given me a number.",
-        "Forget it.",
-    ]),
+    (
+        "traveller-amy",
+        [
+            "Suggest a 3-day itinerary for Paris.",
+            "Which of those neighbourhoods is safest at night?",
+        ],
+    ),
+    (
+        "traveller-ben",
+        [
+            "Find me the cheapest flight to Lisbon next Friday.",
+            "I'm flying from Toronto.",
+            "Which one leaves latest in the day?",
+        ],
+    ),
+    (
+        "traveller-cara",
+        [
+            "Any flights from Toronto to Tokyo on December 20?",
+            "Really? Nothing at all? Can you check again?",
+            "This is useless. I'll book it myself.",
+        ],
+    ),
+    (
+        "traveller-dana",
+        [
+            "Flights from Toronto to Porto on December 18?",
+            "Porto, in Portugal. It's a big city, surely you can find it.",
+            "Then why do you say you can help with flights?",
+        ],
+    ),
+    (
+        "traveller-eli",
+        [
+            "I want to fly Vancouver to London on December 30 for under $250.",
+            "Nothing at all? What's the cheapest you can find then?",
+            "Fine. That's way over my budget though.",
+        ],
+    ),
+    (
+        "traveller-fay",
+        [
+            "Find me a flight from San Francisco to Paris on December 12.",
+            "Great, book the cheapest one for me.",
+            "What do you mean you can't book it? What's the point of you then?",
+        ],
+    ),
+    (
+        "traveller-gus",
+        [
+            "What's the weather usually like in Lisbon in December?",
+            "Any must-see attractions there for a first-timer?",
+            "Great tips, thanks!",
+        ],
+    ),
+    (
+        "traveller-hana",
+        [
+            "How much is 500 euros in Canadian dollars today?",
+            "You still haven't given me a number.",
+            "Forget it.",
+        ],
+    ),
 ]
 
 QUERY_SETS = {"general": GENERAL, "flights": FLIGHTS, "conversations": CONVERSATIONS}
@@ -90,8 +115,9 @@ def send(message: str, session_id: str | None = None, user_id: str | None = None
     """Send one message; return the reply, the session_id to continue with, and the seconds taken."""
     started = time.perf_counter()
     try:
-        response = httpx.post(API_URL, json={"message": message, "session_id": session_id, "user_id": user_id},
-                              timeout=120)
+        response = httpx.post(
+            API_URL, json={"message": message, "session_id": session_id, "user_id": user_id}, timeout=120
+        )
     except httpx.ConnectError:
         sys.exit(f"Could not reach {API_URL}. Start the API first: poetry run uvicorn api:app")
     seconds = time.perf_counter() - started

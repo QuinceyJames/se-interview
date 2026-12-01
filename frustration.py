@@ -72,7 +72,9 @@ def render(message: dict) -> str | None:
     if role == "assistant" and content:
         return f"Assistant: {content}"
     if role == "assistant":  # a tool call with no text
-        names = re.findall(r"tool_call\.function\.name['\"]?\s*:\s*['\"]([\w-]+)", str(message.get("message.tool_calls")))
+        names = re.findall(
+            r"tool_call\.function\.name['\"]?\s*:\s*['\"]([\w-]+)", str(message.get("message.tool_calls"))
+        )
         return f"Assistant: [called {', '.join(names) or 'a tool'}]"
     return None
 
@@ -82,25 +84,35 @@ def load_turns(client: Client) -> pd.DataFrame:
     spans = client.spans.get_spans_dataframe(
         # A failed call has no reply for the traveller to react to.
         query=SpanQuery().where("span_kind == 'LLM' and status_code != 'ERROR'"),
-        project_name=PROJECT, limit=10000, timeout=60,
+        project_name=PROJECT,
+        limit=10000,
+        timeout=60,
     )
+    columns = ["span_id", "trace_id", "session_id", "turn", "conversation", "user_message"]
+    if spans.empty:  # no traffic in the project yet
+        return pd.DataFrame(columns=columns)
     rows = []
     for span_id, trace_id, session_id, messages in zip(
-        spans["context.span_id"], spans["context.trace_id"], spans["attributes.session.id"],
+        spans["context.span_id"],
+        spans["context.trace_id"],
+        spans["attributes.session.id"],
         spans["attributes.llm.input_messages"],
+        strict=True,
     ):
         messages = list(messages) if isinstance(messages, (list, tuple)) else []
         if not messages or messages[-1].get("message.role") != "user":
             continue  # a later call in the same turn: its input ends with a tool result
-        rows.append({
-            "span_id": span_id,
-            "trace_id": trace_id,
-            "session_id": session_id,
-            "turn": sum(m.get("message.role") == "user" for m in messages),
-            "conversation": "\n".join(line for line in map(render, messages[:-1]) if line),
-            "user_message": messages[-1].get("message.content"),
-        })
-    return pd.DataFrame(rows).sort_values(["session_id", "turn"]).reset_index(drop=True)
+        rows.append(
+            {
+                "span_id": span_id,
+                "trace_id": trace_id,
+                "session_id": session_id,
+                "turn": sum(m.get("message.role") == "user" for m in messages),
+                "conversation": "\n".join(line for line in map(render, messages[:-1]) if line),
+                "user_message": messages[-1].get("message.content"),
+            }
+        )
+    return pd.DataFrame(rows, columns=columns).sort_values(["session_id", "turn"]).reset_index(drop=True)
 
 
 def existing_labels(client: Client, span_ids: list[str]) -> pd.DataFrame:
@@ -112,9 +124,13 @@ def existing_labels(client: Client, span_ids: list[str]) -> pd.DataFrame:
     )
     if found.empty:
         return pd.DataFrame(columns=["span_id", "label", "score"])
-    return pd.DataFrame({
-        "span_id": found.index, "label": found["result.label"].values, "score": found["result.score"].values,
-    }).drop_duplicates("span_id")
+    return pd.DataFrame(
+        {
+            "span_id": found.index,
+            "label": found["result.label"].values,
+            "score": found["result.score"].values,
+        }
+    ).drop_duplicates("span_id")
 
 
 def evaluate_new_turns() -> dict:
@@ -125,8 +141,13 @@ def evaluate_new_turns() -> dict:
     already = existing_labels(client, list(judgeable.span_id))
     to_judge = judgeable[~judgeable.span_id.isin(already.span_id)]  # only spans without a label yet
     if to_judge.empty:
-        return {"already_judged": len(already), "newly_judged": 0, "newly_frustrated": 0,
-                "sessions_updated": 0, "results": []}
+        return {
+            "already_judged": len(already),
+            "newly_judged": 0,
+            "newly_frustrated": 0,
+            "sessions_updated": 0,
+            "results": [],
+        }
 
     openrouter = {"api_key": os.getenv("OPENROUTER_API_KEY"), "base_url": "https://openrouter.ai/api/v1"}
     judge = ClassificationEvaluator(
@@ -140,12 +161,15 @@ def evaluate_new_turns() -> dict:
 
     results = []
     for row in to_judge.itertuples():
-        score = judge.evaluate({
-            "conversation": row.conversation,
-            "user_message": row.user_message,
-        })[0]
-        results.append({"span_id": row.span_id, "label": score.label,
-                         "score": score.score, "explanation": score.explanation})
+        score = judge.evaluate(
+            {
+                "conversation": row.conversation,
+                "user_message": row.user_message,
+            }
+        )[0]
+        results.append(
+            {"span_id": row.span_id, "label": score.label, "score": score.score, "explanation": score.explanation}
+        )
     results = to_judge.merge(pd.DataFrame(results), on="span_id")
 
     # Attach one annotation to each newly judged span.
@@ -170,11 +194,13 @@ def evaluate_new_turns() -> dict:
     all_labels = pd.concat([results[["span_id", "score"]], already[["span_id", "score"]]])
     labelled = judgeable.merge(all_labels, on="span_id")
     labelled = labelled[labelled.session_id.isin(results.session_id)]
-    sessions = labelled.groupby("session_id").agg(score=("score", "max"), turns=("score", "size"),
-                                                  frustrated_turns=("score", "sum"))
+    sessions = labelled.groupby("session_id").agg(
+        score=("score", "max"), turns=("score", "size"), frustrated_turns=("score", "sum")
+    )
     sessions["label"] = sessions["score"].map({1.0: "frustrated", 0.0: "not_frustrated"})
-    sessions["explanation"] = [f"{int(s.frustrated_turns)} of {int(s.turns)} judged turns frustrated"
-                               for s in sessions.itertuples()]
+    sessions["explanation"] = [
+        f"{int(s.frustrated_turns)} of {int(s.turns)} judged turns frustrated" for s in sessions.itertuples()
+    ]
     client.sessions.log_session_annotations_dataframe(
         dataframe=sessions[["label", "score", "explanation"]],
         annotation_name="session_frustration",

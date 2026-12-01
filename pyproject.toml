@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "se-interview"
 version = "0.1.0"
-description = "A simple LangGraph agent with web search capability"
+description = "A LangGraph travel assistant traced and evaluated with Arize Phoenix"
 authors = ["Your Name <your.email@example.com>"]
 readme = "README.md"
 package-mode = false
@@ -21,6 +21,13 @@ openinference-instrumentation-langchain = ">=0.1.90"
 arize-phoenix-evals = ">=3.9"
 arize-phoenix-client = ">=3.5"
 pandas = ">=2.2"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
 
 [build-system]
 requires = ["poetry-core"]

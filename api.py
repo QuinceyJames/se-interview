@@ -21,8 +21,8 @@ from frustration import evaluate_new_turns  # noqa: E402
 agent = build_agent()
 
 app = FastAPI(
-    title="LangGraph Agent API",
-    description="A simple API for interacting with a LangGraph agent that can search the web",
+    title="Travel Assistant API",
+    description="A LangGraph travel assistant that searches flights and the web, traced with Arize Phoenix",
     version="0.1.0",
 )
 

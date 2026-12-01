@@ -58,8 +58,11 @@ def tool_node(state: MessagesState) -> dict:
     for tool_call in state["messages"][-1].tool_calls:
         tool = tools_by_name.get(tool_call["name"])
         if tool is None:
-            observation = {"status": "error", "error_code": "UNKNOWN_TOOL",
-                           "message": f"There is no tool named {tool_call['name']}."}
+            observation = {
+                "status": "error",
+                "error_code": "UNKNOWN_TOOL",
+                "message": f"There is no tool named {tool_call['name']}.",
+            }
         else:
             try:
                 observation = tool.invoke(tool_call["args"])
