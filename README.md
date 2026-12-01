@@ -6,7 +6,7 @@ A simple LangGraph agent that can search the web using DuckDuckGo, exposed via a
 
 - Python 3.11+
 - [Poetry](https://python-poetry.org/docs/#installation)
-- OpenAI API key
+- [OpenRouter](https://openrouter.ai/) API key (the agent calls GPT-4o through OpenRouter's OpenAI-compatible API)
 
 ## Setup
 
@@ -22,10 +22,10 @@ poetry install
 cp .env.example .env
 ```
 
-3. Add your OpenAI API key to the `.env` file:
+3. Add your OpenRouter API key to the `.env` file:
 
 ```
-OPENAI_API_KEY=your_actual_api_key
+OPENROUTER_API_KEY=your_actual_api_key
 ```
 
 ## Running the API
