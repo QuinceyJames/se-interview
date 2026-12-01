@@ -4,7 +4,7 @@ import uuid
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from langchain_core.messages import HumanMessage
-from openinference.instrumentation import using_attributes
+from openinference.instrumentation import suppress_tracing, using_attributes
 from phoenix.otel import register
 from pydantic import BaseModel
 
@@ -88,7 +88,9 @@ def evaluate():
     A convenience for demos: the same code runs as scripts/evaluate_frustration.py. In production
     this would be a scheduled job or an online evaluation, not part of the assistant's API.
     """
-    return evaluate_new_turns()
+    # The judge's own model calls are not part of the assistant, so keep them out of its traces.
+    with suppress_tracing():
+        return evaluate_new_turns()
 
 
 @app.get("/health")
