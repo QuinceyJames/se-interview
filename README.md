@@ -149,8 +149,9 @@ uvx arize-phoenix serve
 # or: docker run -p 6006:6006 -p 4317:4317 arizephoenix/phoenix:latest
 ```
 
-Open http://localhost:6006. Traces go to the `travel-assistant` project (`PHOENIX_PROJECT_NAME` and
-`PHOENIX_COLLECTOR_ENDPOINT` change the project and destination).
+Open http://localhost:6006. Traces go to the `travel-assistant` project. To use another project, set
+`PHOENIX_PROJECT_NAME` in `.env` and restart the API; the frustration judge reads the same variable, so
+labels go to the same project. `PHOENIX_COLLECTOR_ENDPOINT` changes where traces are sent.
 
 ### Run the API
 
