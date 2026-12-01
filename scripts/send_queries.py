@@ -8,6 +8,7 @@ Start Phoenix and the API first, then:
 
     poetry run python scripts/send_queries.py            # the ten general questions
     poetry run python scripts/send_queries.py flights    # flight search questions
+    poetry run python scripts/send_queries.py conversations  # multi-turn conversations
 """
 
 import sys
@@ -36,25 +37,58 @@ FLIGHTS = [
     "Find me a flight to Paris next week.",
 ]
 
-QUERY_SETS = {"general": GENERAL, "flights": FLIGHTS}
+# Each conversation is one traveller: its turns share a session_id, so the agent remembers
+# earlier turns and Phoenix groups them into one session.
+CONVERSATIONS = [
+    ("traveller-amy", [
+        "Suggest a 3-day itinerary for Paris.",
+        "Which of those neighbourhoods is safest at night?",
+    ]),
+    ("traveller-ben", [
+        "Find me the cheapest flight to Lisbon next Friday.",
+        "I'm flying from Toronto.",
+        "Which one leaves latest in the day?",
+    ]),
+    ("traveller-cara", [
+        "Any flights from Toronto to Tokyo on December 20?",
+        "Really? Nothing at all? Can you check again?",
+        "This is useless. I'll book it myself.",
+    ]),
+]
+
+QUERY_SETS = {"general": GENERAL, "flights": FLIGHTS, "conversations": CONVERSATIONS}
+
+
+def send(message: str, session_id: str | None = None, user_id: str | None = None) -> tuple[str, str, float]:
+    """Send one message; return the reply, the session_id to continue with, and the seconds taken."""
+    started = time.perf_counter()
+    try:
+        response = httpx.post(API_URL, json={"message": message, "session_id": session_id, "user_id": user_id},
+                              timeout=120)
+    except httpx.ConnectError:
+        sys.exit(f"Could not reach {API_URL}. Start the API first: poetry run uvicorn api:app")
+    seconds = time.perf_counter() - started
+    if response.status_code != 200:
+        return f"HTTP {response.status_code}: {response.text[:160]}", session_id, seconds
+    body = response.json()
+    return body["response"].replace("\n", " "), body["session_id"], seconds
 
 
 def main() -> None:
     name = sys.argv[1] if len(sys.argv) > 1 else "general"
     if name not in QUERY_SETS:
         sys.exit(f"Unknown query set '{name}'. Choose from: {', '.join(QUERY_SETS)}")
+    if name == "conversations":
+        for user_id, turns in CONVERSATIONS:
+            session_id = None  # the first reply gives us the session_id for the rest
+            print(f"=== {user_id}")
+            for number, message in enumerate(turns, start=1):
+                answer, session_id, seconds = send(message, session_id, user_id)
+                print(f"{number:>2}. [{seconds:4.1f}s] {message}\n    -> {answer[:160]}\n")
+        return
     for number, query in enumerate(QUERY_SETS[name], start=1):
-        started = time.perf_counter()
-        try:
-            response = httpx.post(API_URL, json={"message": query}, timeout=120)
-        except httpx.ConnectError:
-            sys.exit(f"Could not reach {API_URL}. Start the API first: poetry run uvicorn api:app")
-        seconds = time.perf_counter() - started
-        if response.status_code == 200:
-            answer = response.json()["response"].replace("\n", " ")
-            print(f"{number:>2}. [{seconds:4.1f}s] {query}\n    -> {answer[:160]}\n")
-        else:
-            print(f"{number:>2}. [{seconds:4.1f}s] {query}\n    -> HTTP {response.status_code}: {response.text[:160]}\n")
+        answer, _, seconds = send(query)
+        print(f"{number:>2}. [{seconds:4.1f}s] {query}\n    -> {answer[:160]}\n")
 
 
 if __name__ == "__main__":

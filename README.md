@@ -45,7 +45,7 @@ Open http://localhost:6006. Traces appear in the `travel-assistant` project. To 
 Start the FastAPI server:
 
 ```bash
-poetry run uvicorn api:app --reload
+poetry run uvicorn api:app
 ```
 
 The API will be available at `http://localhost:8000`.
@@ -57,6 +57,7 @@ With Phoenix and the API running, send a varied set of ten travel questions, one
 ```bash
 poetry run python scripts/send_queries.py            # ten general travel questions
 poetry run python scripts/send_queries.py flights    # flight search questions
+poetry run python scripts/send_queries.py conversations  # multi-turn conversations, one session each
 ```
 
 Each question becomes one trace in the `travel-assistant` project.
@@ -67,20 +68,32 @@ Each question becomes one trace in the `travel-assistant` project.
 
 Send a message to the agent and receive a response.
 
+Omit `session_id` to start a new conversation. The response returns one; send it back to continue
+the conversation. `user_id` is optional.
+
 **Request:**
 
 ```bash
 curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "What is the latest news about AI?"}'
+  -d '{"message": "Find me a flight to Lisbon next Friday", "user_id": "demo"}'
 ```
 
 **Response:**
 
 ```json
 {
-  "response": "Based on my search, here are the latest developments in AI..."
+  "response": "Where will you be flying from? ...",
+  "session_id": "3f2b6c1e-..."
 }
+```
+
+**Continue the conversation:**
+
+```bash
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "From Toronto", "session_id": "3f2b6c1e-...", "user_id": "demo"}'
 ```
 
 ### GET /health
@@ -131,6 +144,19 @@ se-interview/
 
 The system prompt now includes today's date, so relative dates such as "next Friday" resolve against
 the real calendar.
+
+## Conversations and sessions
+
+- **Memory.** The graph is compiled with a LangGraph checkpointer (`MemorySaver`) that stores each
+  conversation's messages under a `thread_id`. Each request sends only the new message; the
+  checkpointer supplies the history.
+- **Sessions in Phoenix.** `api.py` wraps each request in OpenInference's `using_attributes`, which tags
+  every span with `session.id` and `user.id`. Phoenix groups a conversation's traces into one session.
+- **One id for both.** The same `session_id` is the LangGraph `thread_id` and the Phoenix `session.id`,
+  so a session in Phoenix always shows exactly the history the model saw.
+- **Limitation.** `MemorySaver` keeps conversations in the server process: they are lost on restart and
+  not shared between servers. Production would use a database-backed checkpointer (for example
+  Postgres) with a retention policy. Do not run the API with `--reload` during a demo.
 
 ## How It Works
 

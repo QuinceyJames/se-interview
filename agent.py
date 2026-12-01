@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_core.messages import AnyMessage, SystemMessage, ToolMessage
 from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
@@ -87,5 +88,7 @@ def build_agent():
     graph_builder.add_conditional_edges("llm_call", should_continue, ["tool_node", END])
     graph_builder.add_edge("tool_node", "llm_call")
 
-    agent = graph_builder.compile()
+    # The checkpointer saves each conversation's messages under its thread_id, so a later
+    # request with the same thread_id continues the conversation instead of starting over.
+    agent = graph_builder.compile(checkpointer=MemorySaver())
     return agent

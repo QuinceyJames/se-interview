@@ -1,6 +1,9 @@
+import uuid
+
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from langchain_core.messages import HumanMessage
+from openinference.instrumentation import using_attributes
 from phoenix.otel import register
 from pydantic import BaseModel
 
@@ -24,17 +27,27 @@ app = FastAPI(
 
 class ChatRequest(BaseModel):
     message: str
+    session_id: str | None = None  # omit to start a new conversation
+    user_id: str | None = None
 
 
 class ChatResponse(BaseModel):
     response: str
+    session_id: str  # send this back to continue the conversation
 
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
-    """Send a message to the agent and get a response."""
-    result = agent.invoke({"messages": [HumanMessage(content=request.message)]})
-    return ChatResponse(response=result["messages"][-1].content)
+    """Send a message to the agent and get a response. Reuse session_id to continue a conversation."""
+    session_id = request.session_id or str(uuid.uuid4())
+    # Every span created inside this block is tagged with session.id and user.id, so Phoenix
+    # groups the conversation's traces into one session.
+    with using_attributes(session_id=session_id, user_id=request.user_id or "anonymous"):
+        result = agent.invoke(
+            {"messages": [HumanMessage(content=request.message)]},  # only the new message
+            config={"configurable": {"thread_id": session_id}},  # memory: same id, same conversation
+        )
+    return ChatResponse(response=result["messages"][-1].content, session_id=session_id)
 
 
 @app.get("/health")
