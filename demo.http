@@ -78,16 +78,3 @@ Content-Type: application/json
     "What's the weather usually like in Lisbon in December?"
   ]
 }
-
-
-### 6. Your own conversation: replace the messages (add or remove lines), then run
-POST {{api}}/conversation
-Content-Type: application/json
-
-{
-  "user_id": "6-live-custom",
-  "messages": [
-    "REPLACE WITH YOUR FIRST MESSAGE",
-    "REPLACE WITH A FOLLOW-UP, OR DELETE THIS LINE"
-  ]
-}
