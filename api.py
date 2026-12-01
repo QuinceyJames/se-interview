@@ -16,6 +16,7 @@ load_dotenv()
 tracer_provider = register(project_name=os.getenv("PHOENIX_PROJECT_NAME", "travel-assistant"), auto_instrument=True)
 
 from agent import build_agent  # noqa: E402  (imported after tracing is set up)
+from frustration import evaluate_new_turns  # noqa: E402
 
 agent = build_agent()
 
@@ -78,6 +79,16 @@ def conversation(request: ConversationRequest):
     session_id = request.session_id or str(uuid.uuid4())
     exchanges = [Exchange(message=m, response=reply(m, session_id, request.user_id)) for m in request.messages]
     return ConversationResponse(session_id=session_id, exchanges=exchanges)
+
+
+@app.post("/evaluate")
+def evaluate():
+    """Run the user frustration judge on every traveller message in Phoenix that has no label yet.
+
+    A convenience for demos: the same code runs as scripts/evaluate_frustration.py. In production
+    this would be a scheduled job or an online evaluation, not part of the assistant's API.
+    """
+    return evaluate_new_turns()
 
 
 @app.get("/health")

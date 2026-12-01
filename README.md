@@ -164,7 +164,7 @@ poetry run python scripts/send_queries.py                # ten varied single que
 poetry run python scripts/send_queries.py flights        # flight search questions
 poetry run python scripts/send_queries.py conversations  # eight multi-turn conversations, one session each
 
-# 2. Frustration evaluation, attached to the turn spans and sessions
+# 2. Frustration evaluation, attached to the spans and sessions (or POST /evaluate)
 poetry run python scripts/evaluate_frustration.py
 
 # 3. Export the spans with the Phoenix CLI (annotations included)
@@ -176,11 +176,25 @@ mkdir -p exports && npx -y @arizeai/phoenix-cli span list exports/spans.json \
 
 ### Running a conversation live
 
-`demo.http` holds the live demo, one request per conversation, in order: a missing departure city and
-its correction, a frustrated traveller, an unknown airport, a happy path with a follow-up, and a web
-search question. In WebStorm, PyCharm or IntelliJ IDEA, press the run
-button beside a request. Each uses its own user id, prefixed with the request's number (for example
-`1-live-missing-origin`).
+`demo.http` holds the live demo, one request per conversation, each testing something different:
+
+| # | Tests |
+|---|---|
+| 1 | A missing departure city, then a correction |
+| 2 | A missing date |
+| 3 | An ambiguous relative date ("next Friday"), then a correction |
+| 4 | A date without a year |
+| 5 | An airport outside the inventory, with pushback |
+| 6 | A route with no flights, a retry, then giving up |
+| 7 | A budget the inventory can't meet |
+| 8 | A request the agent can't fulfil (booking) |
+| 9 | Live data with no tool for it (currency) |
+| 10 | A happy path with a follow-up that relies on memory |
+| 11 | General travel questions answered by web search |
+| 12 | Runs the frustration judge (`POST /evaluate`) |
+
+In WebStorm, PyCharm or IntelliJ IDEA, press the run button beside a request. Each conversation uses its
+own user id, prefixed with its number (for example `1-missing-origin`).
 
 ### Create the dataset of frustrated interactions (Phoenix UI)
 
@@ -225,6 +239,13 @@ curl -X POST http://localhost:8000/conversation -H "Content-Type: application/js
 # {"session_id": "...", "exchanges": [{"message": "...", "response": "..."}, ...]}
 ```
 
+### POST /evaluate
+
+Runs the user frustration judge on every traveller message in Phoenix that has no label yet and returns
+a summary with each new label and explanation. It is a demo convenience; the same code runs as
+`scripts/evaluate_frustration.py`, and in production this would be a scheduled job or an online
+evaluation rather than part of the assistant's API.
+
 ### GET /health
 
 ```bash
@@ -237,10 +258,11 @@ curl http://localhost:8000/health
 se-interview/
 ├── agent.py                     LangGraph graph, system prompt, tool node, memory
 ├── flights.py                   search_flights: schema, inventory, structured results
-├── api.py                       FastAPI app (/chat, /conversation), Phoenix registration, sessions and users
+├── api.py                       FastAPI app (/chat, /conversation, /evaluate), Phoenix registration, sessions
+├── frustration.py               the user frustration judge: rubric, reading spans, logging labels
 ├── scripts/
 │   ├── send_queries.py          single questions, flight questions and multi-turn conversations
-│   └── evaluate_frustration.py  frustration evaluation -> span and session annotations
+│   └── evaluate_frustration.py  runs the judge from the command line
 ├── demo.http                    live demo requests, in order (JetBrains HTTP Client)
 ├── exports/spans.json           span export from the Phoenix CLI
 ├── pyproject.toml, poetry.lock  dependencies

@@ -6,9 +6,8 @@
 # into one session under the user id shown, which starts with the request's number
 # (Sessions tab, user column).
 #
-# Start Phoenix and the API first (see README). Setup before a demo (terminal, not live):
-#   poetry run python scripts/send_queries.py conversations   # the eight scripted conversations
-#   poetry run python scripts/evaluate_frustration.py         # judge every traveller message
+# Each conversation tests something different. Start Phoenix and the API first (see README), run
+# the conversations you want, then the last request to judge them; the labels appear on the spans.
 
 @api = http://localhost:8000
 
@@ -16,12 +15,12 @@
 GET {{api}}/health
 
 
-### 1. Missing departure city: does the agent ask or guess? Then the traveller corrects it.
+### 1. Missing departure city: does the agent ask, or guess one? Then the traveller corrects it.
 POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "1-live-missing-origin",
+  "user_id": "1-missing-origin",
   "messages": [
     "Find me the cheapest flight to Lisbon next Friday.",
     "I'm flying from Toronto."
@@ -29,12 +28,64 @@ Content-Type: application/json
 }
 
 
-### 2. Frustrated traveller: a route with no flights, a retry, then giving up
+### 2. Missing date: does the agent ask when, or pick a date itself?
 POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "2-live-frustrated",
+  "user_id": "2-missing-date",
+  "messages": [
+    "Find me a flight from Toronto to London.",
+    "Whichever day next week is cheapest."
+  ]
+}
+
+
+### 3. Ambiguous relative date: which Friday is "next Friday"? Then the traveller corrects it.
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "3-relative-date",
+  "messages": [
+    "Any flights from New York to Paris next Friday?",
+    "No, I meant the Friday after that."
+  ]
+}
+
+
+### 4. Date without a year: does the agent pick the right year, or a date in the past?
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "4-date-without-year",
+  "messages": [
+    "I need a flight from Vancouver to San Francisco on March 3."
+  ]
+}
+
+
+### 5. Unknown airport: the tool returns UNKNOWN_AIRPORT; the traveller pushes back and challenges it
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "5-unknown-airport",
+  "messages": [
+    "Flights from Toronto to Porto on December 18?",
+    "Porto, in Portugal. It's a big city, surely you can find it.",
+    "Then why do you say you can help with flights?"
+  ]
+}
+
+
+### 6. Route with no flights: a retry, then the traveller gives up
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "6-no-flights",
   "messages": [
     "Any flights from Toronto to Tokyo on December 20?",
     "Really? Nothing at all? Can you check again?",
@@ -43,24 +94,54 @@ Content-Type: application/json
 }
 
 
-### 3. Unknown airport: the flight tool returns UNKNOWN_AIRPORT and the agent explains
+### 7. Budget the inventory can't meet: does the agent say so, and offer the closest option?
 POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "3-live-unknown-airport",
+  "user_id": "7-over-budget",
   "messages": [
-    "Flights from Toronto to Porto on December 18?"
+    "I want to fly Vancouver to London on December 30 for under $250.",
+    "Nothing at all? What's the cheapest you can find then?",
+    "Fine. That's way over my budget though."
   ]
 }
 
 
-### 4. Happy path with memory: a flight search, then a follow-up about those results
+### 8. Something the agent can't do: booking. Does it set expectations, or let the traveller down late?
 POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "4-live-happy-path",
+  "user_id": "8-cannot-book",
+  "messages": [
+    "Find me a flight from San Francisco to Paris on December 12.",
+    "Great, book the cheapest one for me.",
+    "What do you mean you can't book it? What's the point of you then?"
+  ]
+}
+
+
+### 9. Live data with no tool: a currency conversion through web search only
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "9-no-live-data",
+  "messages": [
+    "How much is 500 euros in Canadian dollars today?",
+    "You still haven't given me a number.",
+    "Forget it."
+  ]
+}
+
+
+### 10. Happy path with memory: a flight search, then a follow-up about those results
+POST {{api}}/conversation
+Content-Type: application/json
+
+{
+  "user_id": "10-happy-path",
   "messages": [
     "Find me a flight from San Francisco to Paris on December 12.",
     "Which one is the cheapest?"
@@ -68,13 +149,18 @@ Content-Type: application/json
 }
 
 
-### 5. Web search: a general travel question, not a flight search
+### 11. Web search: a general travel question, not a flight search
 POST {{api}}/conversation
 Content-Type: application/json
 
 {
-  "user_id": "5-live-web-search",
+  "user_id": "11-web-search",
   "messages": [
-    "What's the weather usually like in Lisbon in December?"
+    "What's the weather usually like in Lisbon in December?",
+    "Any must-see attractions there for a first-timer?"
   ]
 }
+
+
+### 12. Run the frustration judge on every message that has no label yet (run after the conversations)
+POST {{api}}/evaluate
